@@ -1,0 +1,51 @@
+/**
+ * Runtime Environment & Config Loader
+ * Reads injected window.__ENV__ or process.env without hardcoding secrets or endpoints.
+ */
+(function (root) {
+  'use strict';
+
+  const runtimeEnv =
+    (typeof window !== 'undefined' && window.__ENV__) ||
+    (typeof process !== 'undefined' && process.env) ||
+    {};
+
+  function readStr(key, fallback = '') {
+    const val = runtimeEnv[key];
+    return typeof val === 'string' && val.trim() !== '' ? val.trim() : fallback;
+  }
+
+  function readNum(key, fallback) {
+    const raw = runtimeEnv[key];
+    if (raw === undefined || raw === null || raw === '') return fallback;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+
+  const config = Object.freeze({
+    appName: readStr('APP_NAME', 'ACLC College Ormoc City Library'),
+    appEnv: readStr('APP_ENV', 'local'),
+    apiBaseUrl: readStr('API_BASE_URL', ''),
+    apiKey: readStr('API_KEY', ''),
+    dbProvider: readStr('DB_PROVIDER', ''),
+    dbUrl: readStr('DB_URL', ''),
+    storageMode: readStr('STORAGE_MODE', 'local'),
+    storageKey: 'aclc_ormoc_library_state_v1',
+    scannerBridgeUrl: readStr('SCANNER_BRIDGE_URL', ''),
+    pythonApiUrl: readStr('PYTHON_API_URL', ''),
+    openLibraryApiUrl: readStr('OPEN_LIBRARY_API_URL', 'https://openlibrary.org/api/books'),
+    defaults: {
+      loanPeriodDays: readNum('LOAN_PERIOD_DAYS', 14),
+      overdueFineRate: readNum('OVERDUE_FINE_RATE', 10),
+      maxConcurrentLoans: readNum('MAX_CONCURRENT_LOANS', 3),
+      facultyLoanDays: readNum('FACULTY_LOAN_DAYS', 30),
+    },
+  });
+
+  root.ACLCLibrary = root.ACLCLibrary || {};
+  root.ACLCLibrary.config = config;
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = config;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

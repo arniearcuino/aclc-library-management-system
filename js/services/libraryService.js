@@ -1,0 +1,592 @@
+/**
+ * Library Domain & CRUD Service
+ * Centralizes Create, Read, Update, Delete operations for Books, Members, Loans, Reservations, Settings, and Notifications.
+ */
+(function (root) {
+  'use strict';
+
+  function getStateApi() {
+    return root.ACLCLibrary.state;
+  }
+
+  function getUi() {
+    return root.ACLCLibrary.ui;
+  }
+
+  function genId(prefix) {
+    return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  }
+
+  function findCatalogBookByTitle(state, title) {
+    const t = String(title || '').trim().toLowerCase();
+    return state.catalogTitles.find((b) => b.title.trim().toLowerCase() === t);
+  }
+
+  function findMemberByName(state, name) {
+    const n = String(name || '').trim().toLowerCase();
+    return state.memberList.find((m) => m.name.trim().toLowerCase() === n);
+  }
+
+  // ==================== BOOKS CRUD ====================
+  function addBook({ title, author = '', isbn = '', category = 'General', copies = 1, coverIndex }) {
+    const s = getStateApi().get();
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) return { ok: false, error: 'Book title is required.' };
+
+    const count = Math.max(1, parseInt(copies, 10) || 1);
+    const nextCover = coverIndex ? Number(coverIndex) : ((s.catalogTitles.length % 10) + 1);
+    const book = {
+      id: genId('book'),
+      title: cleanTitle,
+      author: String(author || '').trim() || 'ACLC Library Collection',
+      isbn: String(isbn || '').trim() || '978-0-00-000000-0',
+      category: String(category || '').trim() || 'General',
+      copies: count,
+      available: count,
+      coverIndex: nextCover,
+    };
+
+    s.catalogTitles.unshift(book);
+    s.kpis.totalBooks += count;
+    s.kpis.availableCount += count;
+    getStateApi().commit();
+    return { ok: true, data: book };
+  }
+
+  function updateBook(id, { title, author, isbn, category, copies }) {
+    const s = getStateApi().get();
+    const book = s.catalogTitles.find((b) => b.id === id);
+    if (!book) return { ok: false, error: 'Book not found.' };
+
+    const cleanTitle = String(title || '').trim();
+    if (!cleanTitle) return { ok: false, error: 'Book title is required.' };
+
+    const nextCopies = Math.max(1, parseInt(copies, 10) || book.copies);
+    const delta = nextCopies - book.copies;
+    const prevAvailable = book.available;
+
+    book.title = cleanTitle;
+    if (author !== undefined) book.author = String(author).trim() || book.author;
+    if (isbn !== undefined) book.isbn = String(isbn).trim() || book.isbn;
+    if (category !== undefined) book.category = String(category).trim() || book.category;
+    book.copies = nextCopies;
+    book.available = Math.max(0, Math.min(nextCopies, book.available + delta));
+    const availDelta = book.available - prevAvailable;
+
+    s.kpis.totalBooks = Math.max(0, s.kpis.totalBooks + delta);
+    s.kpis.availableCount = Math.max(0, s.kpis.availableCount + availDelta);
+    getStateApi().commit();
+    return { ok: true, data: book };
+  }
+
+  function deleteBook(id) {
+    const s = getStateApi().get();
+    const idx = s.catalogTitles.findIndex((b) => b.id === id);
+    if (idx === -1) return { ok: false, error: 'Book not found.' };
+
+    const [removed] = s.catalogTitles.splice(idx, 1);
+    s.kpis.totalBooks = Math.max(0, s.kpis.totalBooks - (removed.copies || 0));
+    s.kpis.availableCount = Math.max(0, s.kpis.availableCount - (removed.available || 0));
+    getStateApi().commit();
+    return { ok: true, data: removed };
+  }
+
+  // ==================== MEMBERS CRUD ====================
+  function addMember({ studentId = '', name, dept = 'BSIT', status = 'Active' }) {
+    const s = getStateApi().get();
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return { ok: false, error: 'Member name is required.' };
+
+    const member = {
+      id: genId('mem'),
+      studentId: String(studentId || '').trim() || `2025-${String(1000 + s.memberList.length + 1).slice(-4)}`,
+      name: cleanName,
+      dept: String(dept || 'BSIT').trim(),
+      activeLoans: 0,
+      status: status || 'Active',
+    };
+
+    s.memberList.unshift(member);
+    s.kpis.registeredMembers += 1;
+    getStateApi().commit();
+    return { ok: true, data: member };
+  }
+
+  function updateMember(id, { studentId, name, dept, status }) {
+    const s = getStateApi().get();
+    const member = s.memberList.find((m) => m.id === id);
+    if (!member) return { ok: false, error: 'Member not found.' };
+
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return { ok: false, error: 'Member name is required.' };
+
+    member.name = cleanName;
+    if (studentId !== undefined) member.studentId = String(studentId).trim() || member.studentId;
+    if (dept !== undefined) member.dept = String(dept).trim() || member.dept;
+    if (status !== undefined) member.status = String(status).trim() || member.status;
+
+    getStateApi().commit();
+    return { ok: true, data: member };
+  }
+
+  function deleteMember(id) {
+    const s = getStateApi().get();
+    const idx = s.memberList.findIndex((m) => m.id === id);
+    if (idx === -1) return { ok: false, error: 'Member not found.' };
+
+    const [removed] = s.memberList.splice(idx, 1);
+    s.kpis.registeredMembers = Math.max(0, s.kpis.registeredMembers - 1);
+    getStateApi().commit();
+    return { ok: true, data: removed };
+  }
+
+  // ==================== LOANS / CIRCULATION CRUD ====================
+  function issueBook({ title, borrower, due }) {
+    const s = getStateApi().get();
+    const ui = getUi();
+    const cleanTitle = String(title || '').trim();
+    const cleanBorrower = String(borrower || '').trim();
+    if (!cleanTitle || !cleanBorrower) {
+      return { ok: false, error: 'Book title and borrower are required.' };
+    }
+
+    const catalogMatch = findCatalogBookByTitle(s, cleanTitle);
+    if (catalogMatch && catalogMatch.available <= 0) {
+      return { ok: false, error: `No available copies of "${catalogMatch.title}".` };
+    }
+
+    const memberMatch = findMemberByName(s, cleanBorrower);
+    if (memberMatch && memberMatch.status === 'Inactive') {
+      return { ok: false, error: `Member "${memberMatch.name}" is inactive.` };
+    }
+
+    const todayStr = ui
+      ? ui.formatDisplayDate(new Date())
+      : new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+    const dueStr = String(due || '').trim() || (ui ? ui.addDaysFormatted(s.settings.loanPeriodDays) : 'Jun 10, 2025');
+
+    const loan = {
+      id: genId('loan'),
+      title: catalogMatch ? catalogMatch.title : cleanTitle,
+      borrower: cleanBorrower,
+      borrowed: todayStr,
+      due: dueStr,
+      status: 'Borrowed',
+      coverIndex: catalogMatch ? catalogMatch.coverIndex : ((s.borrowedBooks.length % 10) + 1),
+    };
+
+    s.borrowedBooks.unshift(loan);
+    s.kpis.booksBorrowedCount += 1;
+    s.kpis.availableCount = Math.max(0, s.kpis.availableCount - 1);
+
+    if (catalogMatch) {
+      catalogMatch.available = Math.max(0, catalogMatch.available - 1);
+    }
+    if (memberMatch) {
+      memberMatch.activeLoans = (memberMatch.activeLoans || 0) + 1;
+    }
+
+    getStateApi().commit();
+    return { ok: true, data: loan };
+  }
+
+  function returnBook(idx) {
+    const s = getStateApi().get();
+    const index = Number(idx);
+    if (!Number.isInteger(index) || index < 0 || index >= s.borrowedBooks.length) {
+      return { ok: false, error: 'Loan record not found.' };
+    }
+
+    const [removed] = s.borrowedBooks.splice(index, 1);
+    s.kpis.booksBorrowedCount = Math.max(0, s.kpis.booksBorrowedCount - 1);
+    s.kpis.availableCount += 1;
+    if (removed.status === 'Overdue') {
+      s.kpis.overdueCount = Math.max(0, s.kpis.overdueCount - 1);
+    }
+
+    const catalogMatch = findCatalogBookByTitle(s, removed.title);
+    if (catalogMatch) {
+      catalogMatch.available = Math.min(catalogMatch.copies, catalogMatch.available + 1);
+    }
+    const memberMatch = findMemberByName(s, removed.borrower);
+    if (memberMatch) {
+      memberMatch.activeLoans = Math.max(0, (memberMatch.activeLoans || 0) - 1);
+    }
+
+    getStateApi().commit();
+    return { ok: true, data: removed };
+  }
+
+  function renewLoan(idx, extraDays = 7) {
+    const s = getStateApi().get();
+    const ui = getUi();
+    const loan = s.borrowedBooks[Number(idx)];
+    if (!loan) return { ok: false, error: 'Loan record not found.' };
+
+    const parsed = new Date(loan.due);
+    const baseDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    baseDate.setDate(baseDate.getDate() + (Number(extraDays) || 7));
+    loan.due = ui
+      ? ui.formatDisplayDate(baseDate)
+      : baseDate.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+
+    if (loan.status === 'Overdue') {
+      loan.status = 'Borrowed';
+      s.kpis.overdueCount = Math.max(0, s.kpis.overdueCount - 1);
+    }
+
+    getStateApi().commit();
+    return { ok: true, data: loan };
+  }
+
+  function toggleLoanStatus(idx) {
+    const s = getStateApi().get();
+    const loan = s.borrowedBooks[Number(idx)];
+    if (!loan) return { ok: false, error: 'Loan record not found.' };
+
+    if (loan.status === 'Overdue') {
+      loan.status = 'Borrowed';
+      s.kpis.overdueCount = Math.max(0, s.kpis.overdueCount - 1);
+    } else {
+      loan.status = 'Overdue';
+      s.kpis.overdueCount += 1;
+    }
+
+    getStateApi().commit();
+    return { ok: true, data: loan };
+  }
+
+  // ==================== RESERVATIONS CRUD ====================
+  function addReservation({ title, requester, dept = 'BSIT' }) {
+    const s = getStateApi().get();
+    const ui = getUi();
+    const cleanTitle = String(title || '').trim();
+    const cleanRequester = String(requester || '').trim();
+    if (!cleanTitle || !cleanRequester) {
+      return { ok: false, error: 'Title and requester name are required.' };
+    }
+
+    const reservation = {
+      id: genId('res'),
+      title: cleanTitle,
+      requester: cleanRequester,
+      dept: String(dept || 'BSIT').trim(),
+      requestedDate: ui ? ui.formatDisplayDate(new Date()) : 'May 22, 2025',
+      status: 'Pending',
+    };
+
+    s.reservations.unshift(reservation);
+    s.kpis.reservedCount = (s.kpis.reservedCount || 0) + 1;
+    getStateApi().commit();
+    return { ok: true, data: reservation };
+  }
+
+  function fulfillReservation(id) {
+    const s = getStateApi().get();
+    const idx = s.reservations.findIndex((r) => r.id === id);
+    if (idx === -1) return { ok: false, error: 'Reservation not found.' };
+
+    const target = s.reservations[idx];
+    const issued = issueBook({ title: target.title, borrower: target.requester });
+    if (!issued.ok) {
+      return issued;
+    }
+
+    const removeIdx = s.reservations.findIndex((r) => r.id === id);
+    if (removeIdx !== -1) {
+      s.reservations.splice(removeIdx, 1);
+      s.kpis.reservedCount = Math.max(0, (s.kpis.reservedCount || 0) - 1);
+      getStateApi().commit();
+    }
+    return issued;
+  }
+
+  function cancelReservation(id) {
+    const s = getStateApi().get();
+    const idx = s.reservations.findIndex((r) => r.id === id);
+    if (idx === -1) return { ok: false, error: 'Reservation not found.' };
+
+    const [removed] = s.reservations.splice(idx, 1);
+    s.kpis.reservedCount = Math.max(0, (s.kpis.reservedCount || 0) - 1);
+    getStateApi().commit();
+    return { ok: true, data: removed };
+  }
+
+  // ==================== NOTIFICATIONS & SETTINGS ====================
+  function markAllNotificationsRead() {
+    const s = getStateApi().get();
+    s.notifications.forEach((n) => {
+      n.read = true;
+    });
+    getStateApi().commit();
+    return { ok: true };
+  }
+
+  function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays }) {
+    const s = getStateApi().get();
+    s.settings.loanPeriodDays = Math.max(1, parseInt(loanPeriodDays, 10) || 14);
+    s.settings.overdueFineRate = Math.max(0, parseFloat(overdueFineRate) || 0);
+    s.settings.maxConcurrentLoans = Math.max(1, parseInt(maxConcurrentLoans, 10) || 3);
+    s.settings.facultyLoanDays = Math.max(1, parseInt(facultyLoanDays, 10) || 30);
+    getStateApi().commit();
+    return { ok: true, data: s.settings };
+  }
+
+  // ==================== CLEARANCE, ISBN & OVERDUE NOTICES ====================
+  function computeDaysOverdue(dueStr, referenceDate) {
+    const ref = referenceDate ? new Date(referenceDate) : new Date();
+    const due = new Date(dueStr);
+    if (Number.isNaN(due.getTime()) || Number.isNaN(ref.getTime())) return 1;
+    const diffDays = Math.floor((ref.getTime() - due.getTime()) / 86400000);
+    return Math.max(1, diffDays);
+  }
+
+  function checkClearance(query, referenceDate) {
+    const s = getStateApi().get();
+    const q = String(query || '').trim();
+    if (!q) {
+      return { ok: false, error: 'Enter a Student ID or Member name.' };
+    }
+
+    const qLower = q.toLowerCase();
+    const member = s.memberList.find(
+      (m) =>
+        String(m.studentId || '').trim().toLowerCase() === qLower ||
+        m.name.trim().toLowerCase() === qLower ||
+        m.name.trim().toLowerCase().includes(qLower)
+    );
+
+    const targetName = member ? member.name : q;
+    const targetLower = targetName.toLowerCase();
+    const activeLoans = s.borrowedBooks.filter(
+      (loan) => loan.borrower.trim().toLowerCase() === targetLower || (!member && loan.borrower.toLowerCase().includes(qLower))
+    );
+
+    const fineRate = Number((s.settings && s.settings.overdueFineRate) ?? (root.ACLCLibrary.config?.defaults?.overdueFineRate ?? 10));
+    const overdueLoans = activeLoans
+      .filter((loan) => loan.status === 'Overdue')
+      .map((loan) => {
+        const daysOverdue = computeDaysOverdue(loan.due, referenceDate);
+        return {
+          ...loan,
+          daysOverdue,
+          fine: daysOverdue * fineRate,
+        };
+      });
+
+    const totalFine = overdueLoans.reduce((sum, l) => sum + l.fine, 0);
+    const cleared = overdueLoans.length === 0;
+
+    return {
+      ok: true,
+      data: {
+        cleared,
+        status: cleared ? 'Cleared' : 'Blocked',
+        query: q,
+        member: member || null,
+        displayName: member ? member.name : targetName,
+        studentId: member ? member.studentId : '',
+        dept: member ? member.dept : '',
+        activeLoansCount: activeLoans.length,
+        overdueCount: overdueLoans.length,
+        fineRate,
+        totalFine,
+        overdueLoans,
+      },
+    };
+  }
+
+  const OFFLINE_ISBN_CATALOG = {
+    '9780132350884': {
+      title: 'Clean Code: A Handbook of Agile Software Craftsmanship',
+      author: 'Robert C. Martin',
+      category: 'Software Engineering',
+      coverIndex: 3,
+    },
+    '9780134494166': {
+      title: 'Clean Architecture',
+      author: 'Robert C. Martin',
+      category: 'Software Engineering',
+      coverIndex: 5,
+    },
+    '9780262033848': {
+      title: 'Introduction to Algorithms',
+      author: 'Thomas H. Cormen',
+      category: 'Computer Science',
+      coverIndex: 7,
+    },
+    '9780131103627': {
+      title: 'The C Programming Language',
+      author: 'Brian W. Kernighan & Dennis M. Ritchie',
+      category: 'Computer Science',
+      coverIndex: 9,
+    },
+    '9780596007126': {
+      title: 'Head First Design Patterns',
+      author: 'Eric Freeman & Elisabeth Robson',
+      category: 'Software Engineering',
+      coverIndex: 10,
+    },
+  };
+
+  function normalizeIsbn(isbn) {
+    return String(isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+  }
+
+  async function lookupIsbn(isbn) {
+    const clean = normalizeIsbn(isbn);
+    if (!clean || (clean.length !== 10 && clean.length !== 13)) {
+      return { ok: false, error: 'Enter a valid 10- or 13-digit ISBN.' };
+    }
+
+    const s = getStateApi().get();
+    const localMatch = s.catalogTitles.find((b) => normalizeIsbn(b.isbn) === clean);
+    if (localMatch) {
+      return {
+        ok: true,
+        data: {
+          isbn: localMatch.isbn,
+          title: localMatch.title,
+          author: localMatch.author || '',
+          category: localMatch.category || 'General',
+          coverIndex: localMatch.coverIndex || 1,
+          coverUrl: '',
+          source: 'local-catalog',
+        },
+      };
+    }
+
+    if (OFFLINE_ISBN_CATALOG[clean]) {
+      const entry = OFFLINE_ISBN_CATALOG[clean];
+      return {
+        ok: true,
+        data: {
+          isbn: String(isbn).trim(),
+          title: entry.title,
+          author: entry.author,
+          category: entry.category,
+          coverIndex: entry.coverIndex,
+          coverUrl: '',
+          source: 'offline-cache',
+        },
+      };
+    }
+
+    const baseUrl = root.ACLCLibrary?.config?.openLibraryApiUrl || '';
+    if (baseUrl && typeof fetch === 'function') {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+      try {
+        const res = await fetch(`${baseUrl}?bibkeys=ISBN:${encodeURIComponent(clean)}&format=json&jscmd=data`, {
+          signal: controller ? controller.signal : undefined,
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const entry = json[`ISBN:${clean}`];
+          if (entry) {
+            const authors = (entry.authors || []).map((a) => a.name).filter(Boolean).join(', ');
+            const subjects = (entry.subjects || []).map((sub) => sub.name).filter(Boolean);
+            const coverUrl = (entry.cover && (entry.cover.medium || entry.cover.small)) || '';
+            return {
+              ok: true,
+              data: {
+                isbn: String(isbn).trim(),
+                title: entry.title || '',
+                author: authors,
+                category: subjects[0] || 'General',
+                coverIndex: (s.catalogTitles.length % 10) + 1,
+                coverUrl,
+                source: 'openlibrary',
+              },
+            };
+          }
+        }
+      } catch (_) {
+        // Offline or timeout — fall through to not-found message
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    return { ok: false, error: 'ISBN not found online or in local catalog. Enter details manually.' };
+  }
+
+  function generateOverdueNotices(referenceDate) {
+    const s = getStateApi().get();
+    const fineRate = Number((s.settings && s.settings.overdueFineRate) ?? (root.ACLCLibrary.config?.defaults?.overdueFineRate ?? 10));
+    const overdueItems = s.borrowedBooks.filter((b) => b.status === 'Overdue');
+    const appName = root.ACLCLibrary?.config?.appName || 'ACLC College Ormoc City Library';
+
+    const records = overdueItems.map((loan) => {
+      const daysOverdue = computeDaysOverdue(loan.due, referenceDate);
+      const fine = daysOverdue * fineRate;
+      const member = findMemberByName(s, loan.borrower);
+      return {
+        studentId: member ? member.studentId : '',
+        borrower: loan.borrower,
+        title: loan.title,
+        borrowed: loan.borrowed,
+        due: loan.due,
+        daysOverdue,
+        fine,
+      };
+    });
+
+    const text = records
+      .map(
+        (r) =>
+          `[${appName} — Overdue Notice]\n` +
+          `Borrower: ${r.borrower}${r.studentId ? ` (${r.studentId})` : ''}\n` +
+          `Book: ${r.title}\n` +
+          `Due Date: ${r.due} (${r.daysOverdue} day${r.daysOverdue === 1 ? '' : 's'} overdue)\n` +
+          `Estimated Fine: ₱${r.fine.toLocaleString()} (₱${fineRate}/day)\n` +
+          `Please return the book to the library counter to clear your semester account.`
+      )
+      .join('\n\n---\n\n');
+
+    const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvRows = [
+      ['Student ID', 'Borrower', 'Book Title', 'Borrowed', 'Due Date', 'Days Overdue', 'Fine (PHP)'].join(','),
+      ...records.map((r) =>
+        [r.studentId, r.borrower, r.title, r.borrowed, r.due, r.daysOverdue, r.fine].map(csvEscape).join(',')
+      ),
+    ];
+
+    return {
+      ok: true,
+      count: records.length,
+      fineRate,
+      records,
+      text,
+      csv: csvRows.join('\n'),
+    };
+  }
+
+  const service = {
+    addBook,
+    updateBook,
+    deleteBook,
+    addMember,
+    updateMember,
+    deleteMember,
+    issueBook,
+    returnBook,
+    renewLoan,
+    toggleLoanStatus,
+    addReservation,
+    fulfillReservation,
+    cancelReservation,
+    markAllNotificationsRead,
+    updateSettings,
+    checkClearance,
+    lookupIsbn,
+    generateOverdueNotices,
+  };
+
+  root.ACLCLibrary = root.ACLCLibrary || {};
+  root.ACLCLibrary.service = service;
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = service;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

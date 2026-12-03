@@ -1,0 +1,169 @@
+/**
+ * Dashboard Panel — Recently Borrowed Table & Loan Detail Drawer
+ */
+(function (root) {
+  'use strict';
+
+  function render() {
+    const { state, ui, animate } = root.ACLCLibrary;
+    const s = state.get();
+    const uiState = state.getUi();
+
+    const tbody = document.getElementById('borrowedTableBody');
+    const empty = document.getElementById('emptyBorrowedState');
+    const resetBtn = document.getElementById('viewAllBorrowedBtn');
+    const exportOverdueBtn = document.getElementById('exportOverdueNoticesBtn');
+    const tabAll = document.getElementById('tabAllLoans');
+    const tabOverdue = document.getElementById('tabOverdueLoans');
+    if (!tbody) return;
+
+    const q = (uiState.searchQuery || '').trim().toLowerCase();
+    resetBtn.classList.toggle('hidden', q.length === 0 && !uiState.showOverdueOnly);
+    if (exportOverdueBtn) {
+      const hasOverdue = s.borrowedBooks.some((b) => b.status === 'Overdue');
+      exportOverdueBtn.classList.toggle('hidden', !(uiState.showOverdueOnly && hasOverdue));
+    }
+
+    if (uiState.showOverdueOnly) {
+      tabAll.className = 'px-3 py-1 rounded-[6px] text-[12.5px] font-medium text-[#6B7280] hover:text-[#111827] transition-colors';
+      tabOverdue.className = 'px-3 py-1 rounded-[6px] text-[12.5px] font-medium bg-white text-[#B91C1C] shadow-sm transition-colors';
+      tabAll.setAttribute('aria-selected', 'false');
+      tabOverdue.setAttribute('aria-selected', 'true');
+    } else {
+      tabAll.className = 'px-3 py-1 rounded-[6px] text-[12.5px] font-medium bg-white text-[#111827] shadow-sm transition-colors';
+      tabOverdue.className = 'px-3 py-1 rounded-[6px] text-[12.5px] font-medium text-[#6B7280] hover:text-[#111827] transition-colors';
+      tabAll.setAttribute('aria-selected', 'true');
+      tabOverdue.setAttribute('aria-selected', 'false');
+    }
+
+    const filtered = s.borrowedBooks
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => {
+        if (uiState.showOverdueOnly && item.status !== 'Overdue') return false;
+        if (!q) return true;
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.borrower.toLowerCase().includes(q) ||
+          item.status.toLowerCase().includes(q)
+        );
+      });
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+
+    empty.classList.add('hidden');
+    tbody.innerHTML = filtered
+      .map(({ item, idx }) => {
+        const pillClass =
+          item.status === 'Overdue'
+            ? 'bg-[#FDE8E8] text-[#B91C1C]'
+            : 'bg-[#E6F4EA] text-[#166534]';
+
+        return `
+          <tr data-loan-idx="${idx}" class="stagger-target hover:bg-[#F9FBFA] transition-colors cursor-pointer">
+            <td class="py-3 pl-5 pr-3">
+              <div class="flex items-center gap-3">
+                ${ui.createBookCover(item.coverIndex)}
+                <span class="font-medium text-[#111827] leading-snug">${ui.escapeHtml(item.title)}</span>
+              </div>
+            </td>
+            <td class="py-3 px-3 text-[#374151] whitespace-nowrap">${ui.escapeHtml(item.borrower)}</td>
+            <td class="py-3 px-3 text-[#6B7280] whitespace-nowrap tabular-nums">${ui.escapeHtml(item.borrowed)}</td>
+            <td class="py-3 px-3 text-[#6B7280] whitespace-nowrap tabular-nums">${ui.escapeHtml(item.due)}</td>
+            <td class="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+              <span class="inline-block min-w-[72px] text-center rounded-full px-2.5 py-1 text-[12px] font-medium leading-none ${pillClass}">
+                ${ui.escapeHtml(item.status)}
+              </span>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    tbody.querySelectorAll('tr[data-loan-idx]').forEach((row) => {
+      row.addEventListener('click', () => openLoanDetail(Number(row.getAttribute('data-loan-idx'))));
+    });
+
+    animate.animateStagger(tbody, 'tr');
+  }
+
+  function openLoanDetail(idx) {
+    const { state, ui } = root.ACLCLibrary;
+    const s = state.get();
+    const item = s.borrowedBooks[idx];
+    if (!item) return;
+
+    state.setUi({ selectedLoanIdx: idx });
+    const pillClass =
+      item.status === 'Overdue' ? 'bg-[#FDE8E8] text-[#B91C1C]' : 'bg-[#E6F4EA] text-[#166534]';
+
+    const toggleLabel = item.status === 'Overdue' ? 'Mark On-Time' : 'Mark Overdue';
+
+    document.getElementById('loanDetailBody').innerHTML = `
+      <div class="flex items-start gap-3.5 pb-4 border-b border-[#EEF2EF]">
+        ${ui.createBookCover(item.coverIndex)}
+        <div>
+          <div class="text-[15px] font-semibold text-[#111827] leading-snug">${ui.escapeHtml(item.title)}</div>
+          <span class="inline-block mt-2 rounded-full px-2.5 py-1 text-[12px] font-medium leading-none ${pillClass}">${ui.escapeHtml(item.status)}</span>
+        </div>
+      </div>
+      <div class="divide-y divide-[#F1F5F2]">
+        <div class="py-3 flex justify-between gap-4">
+          <span class="text-[#6B7280]">Borrower</span>
+          <span class="font-medium text-[#111827] text-right">${ui.escapeHtml(item.borrower)}</span>
+        </div>
+        <div class="py-3 flex justify-between gap-4">
+          <span class="text-[#6B7280]">Date Borrowed</span>
+          <span class="font-medium text-[#111827] tabular-nums">${ui.escapeHtml(item.borrowed)}</span>
+        </div>
+        <div class="py-3 flex justify-between gap-4">
+          <span class="text-[#6B7280]">Due Date</span>
+          <span class="font-medium text-[#111827] tabular-nums">${ui.escapeHtml(item.due)}</span>
+        </div>
+      </div>
+      <div class="pt-2 flex flex-wrap gap-2">
+        <button type="button" id="drawerRenewBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+          Renew (+7 days)
+        </button>
+        <button type="button" id="drawerToggleOverdueBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5]">
+          ${toggleLabel}
+        </button>
+      </div>
+    `;
+
+    document.getElementById('drawerRenewBtn').addEventListener('click', () => {
+      const res = root.ACLCLibrary.service.renewLoan(idx, 7);
+      if (res.ok) {
+        ui.syncKpis();
+        render();
+        if (state.getUi().activeView === 'Circulation') {
+          root.ACLCLibrary.panels.circulation.render(document.getElementById('secondaryContent'));
+        }
+        openLoanDetail(idx);
+        ui.showToast(`Extended due date to ${res.data.due}`);
+      }
+    });
+
+    document.getElementById('drawerToggleOverdueBtn').addEventListener('click', () => {
+      const res = root.ACLCLibrary.service.toggleLoanStatus(idx);
+      if (res.ok) {
+        ui.syncKpis();
+        render();
+        if (state.getUi().activeView === 'Circulation') {
+          root.ACLCLibrary.panels.circulation.render(document.getElementById('secondaryContent'));
+        }
+        openLoanDetail(idx);
+        ui.showToast(`Marked as ${res.data.status}`);
+      }
+    });
+
+    ui.openModal('loanDetailDrawer');
+  }
+
+  root.ACLCLibrary = root.ACLCLibrary || {};
+  root.ACLCLibrary.panels = root.ACLCLibrary.panels || {};
+  root.ACLCLibrary.panels.dashboard = { render, openLoanDetail };
+})(typeof window !== 'undefined' ? window : globalThis);
