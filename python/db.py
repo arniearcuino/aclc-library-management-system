@@ -92,6 +92,9 @@ class LibraryDB:
             cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(books)").fetchall()}
             if "cover_url" not in cols:
                 self._conn.execute("ALTER TABLE books ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            loan_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(loans)").fetchall()}
+            if "receipt_no" not in loan_cols:
+                self._conn.execute("ALTER TABLE loans ADD COLUMN receipt_no TEXT NOT NULL DEFAULT ''")
             self._conn.commit()
 
     def ensure_admin(self, email: str, password: str) -> None:
@@ -251,6 +254,56 @@ class LibraryDB:
             books = self._conn.execute(
                 "SELECT id, title, author, isbn, category, copies, available, cover_index, cover_url FROM books"
             ).fetchall()
+            # 1. Direct Receipt No. match (e.g. REC-2026-00006)
+            receipt_row = self._conn.execute(
+                """
+                SELECT id, book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status, receipt_no
+                FROM loans
+                WHERE returned_at IS NULL AND receipt_no != '' AND UPPER(TRIM(receipt_no)) = UPPER(?)
+                ORDER BY id DESC LIMIT 1
+                """,
+                (clean,),
+            ).fetchone()
+            if receipt_row:
+                r_loan = dict(receipt_row)
+                r_book = None
+                for b in books:
+                    if str(b["id"]) == str(r_loan.get("book_id")) or b["title"].strip().lower() == r_loan["book_title"].strip().lower():
+                        r_book = dict(b)
+                        break
+                if not r_book:
+                    r_book = {
+                        "id": r_loan.get("book_id") or 0,
+                        "title": r_loan["book_title"],
+                        "author": "",
+                        "isbn": clean,
+                        "category": "General",
+                        "copies": 1,
+                        "available": 0,
+                        "cover_index": 1,
+                        "cover_url": "",
+                    }
+                overdue_days = self._calc_overdue_days(r_loan["due_date"])
+                if r_loan["status"] == "Overdue" and overdue_days == 0:
+                    overdue_days = 1
+                fine_amount = round(overdue_days * fine_rate, 2)
+                logs = self._conn.execute(
+                    "SELECT id, borrower_name, book_title, due_date, overdue_days, amount, paid, created_at FROM fine_logs WHERE LOWER(borrower_name) = LOWER(?) ORDER BY id DESC LIMIT 10",
+                    (r_loan["borrower_name"],),
+                ).fetchall()
+                r_loan["overdue_days"] = overdue_days
+                r_loan["fine_amount"] = fine_amount
+                r_loan["is_overdue"] = overdue_days > 0 or r_loan["status"] == "Overdue"
+                r_loan["logs"] = [dict(r) for r in logs]
+                return {
+                    "status": "borrowed",
+                    "code": r_book.get("isbn") or clean,
+                    "book": r_book,
+                    "loan": r_loan,
+                    "active_loans": [r_loan],
+                    "logs": r_loan["logs"],
+                }
+
             matched_book = None
             for b in books:
                 if self._norm_code(b["isbn"]) == norm or str(b["id"]) == clean:
@@ -261,7 +314,7 @@ class LibraryDB:
 
             loan_rows = self._conn.execute(
                 """
-                SELECT id, book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status
+                SELECT id, book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status, receipt_no
                 FROM loans
                 WHERE returned_at IS NULL AND (book_id = ? OR LOWER(book_title) = LOWER(?))
                 ORDER BY id DESC
@@ -510,6 +563,87 @@ class LibraryDB:
                 "change": round(max(0.0, money - total_due), 2),
                 "total_collected": round(float(coll_row["total_collected"] or 0), 2),
             }
+
+    def sync_client_mutation(self, action: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock:
+            if action in ("upsertBook", "addBook", "updateBook"):
+                title = str(data.get("title") or "").strip()
+                isbn = str(data.get("isbn") or "").strip()
+                if not title or not isbn:
+                    return {"ok": False, "error": "Title and ISBN required"}
+                author = str(data.get("author") or "").strip()
+                category = str(data.get("category") or "General").strip() or "General"
+                copies = max(1, int(data.get("copies") or 1))
+                available = max(0, min(copies, int(data.get("available") if data.get("available") is not None else copies)))
+                cover_url = str(data.get("coverUrl") or data.get("cover_url") or "").strip()
+                norm = self._norm_code(isbn)
+                existing = self._conn.execute("SELECT id, isbn FROM books").fetchall()
+                for r in existing:
+                    if self._norm_code(r["isbn"]) == norm:
+                        self._conn.execute(
+                            "UPDATE books SET title=?, author=?, category=?, copies=?, available=?, cover_url=CASE WHEN ?!='' THEN ? ELSE cover_url END, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                            (title, author, category, copies, available, cover_url, cover_url, r["id"]),
+                        )
+                        self._conn.commit()
+                        return {"ok": True}
+                self._conn.execute(
+                    "INSERT INTO books (title, author, isbn, category, copies, available, cover_index, cover_url) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                    (title, author, isbn, category, copies, available, cover_url),
+                )
+                self._conn.commit()
+                return {"ok": True}
+
+            if action == "deleteBook":
+                ident = str(data.get("isbn") or data.get("id") or "").strip()
+                norm = self._norm_code(ident)
+                rows = self._conn.execute("SELECT id, isbn FROM books").fetchall()
+                for r in rows:
+                    if str(r["id"]) == ident or (norm and self._norm_code(r["isbn"]) == norm):
+                        self._conn.execute("DELETE FROM books WHERE id = ?", (r["id"],))
+                self._conn.commit()
+                return {"ok": True}
+
+            if action == "issueBook":
+                title = str(data.get("title") or "").strip()
+                borrower = str(data.get("borrower") or "").strip()
+                borrowed = str(data.get("borrowed") or "").strip()
+                due = str(data.get("due") or "").strip()
+                receipt_no = str(data.get("receiptNo") or "").strip()
+                if not title or not borrower:
+                    return {"ok": False}
+                book_row = self._conn.execute("SELECT id, available FROM books WHERE LOWER(title) = LOWER(?) LIMIT 1", (title,)).fetchone()
+                book_id = book_row["id"] if book_row else None
+                if book_row and int(book_row["available"] or 0) > 0:
+                    self._conn.execute("UPDATE books SET available = MAX(0, available - 1), updated_at = CURRENT_TIMESTAMP WHERE id = ?", (book_id,))
+                self._conn.execute(
+                    "INSERT INTO loans (book_id, book_title, borrower_name, borrowed_date, due_date, status, receipt_no) VALUES (?, ?, ?, ?, ?, 'Borrowed', ?)",
+                    (book_id, title, borrower, borrowed, due, receipt_no),
+                )
+                self._conn.commit()
+                return {"ok": True}
+
+            if action == "returnBook":
+                title = str(data.get("title") or "").strip()
+                borrower = str(data.get("borrower") or "").strip()
+                receipt_no = str(data.get("receiptNo") or "").strip()
+                loan_row = None
+                if receipt_no:
+                    loan_row = self._conn.execute(
+                        "SELECT id, book_id FROM loans WHERE returned_at IS NULL AND UPPER(receipt_no) = UPPER(?) LIMIT 1",
+                        (receipt_no,),
+                    ).fetchone()
+                if not loan_row and title and borrower:
+                    loan_row = self._conn.execute(
+                        "SELECT id, book_id FROM loans WHERE returned_at IS NULL AND LOWER(book_title) = LOWER(?) AND LOWER(borrower_name) = LOWER(?) ORDER BY id DESC LIMIT 1",
+                        (title, borrower),
+                    ).fetchone()
+                if loan_row:
+                    self._conn.execute("UPDATE loans SET status = 'Returned', returned_at = CURRENT_TIMESTAMP WHERE id = ?", (loan_row["id"],))
+                    if loan_row["book_id"]:
+                        self._conn.execute("UPDATE books SET available = MIN(copies, available + 1), updated_at = CURRENT_TIMESTAMP WHERE id = ?", (loan_row["book_id"],))
+                    self._conn.commit()
+                return {"ok": True}
+        return {"ok": True}
 
     def borrow_by_barcode(
         self,

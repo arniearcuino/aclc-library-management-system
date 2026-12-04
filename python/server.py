@@ -678,6 +678,19 @@ def create_handler(
                 status = 200 if result.get("ok") else 400
                 return self._send_json(result, status=status)
 
+            if path == "/api/state/push":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                except (ValueError, UnicodeDecodeError):
+                    return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                action = str(body.get("action") or "").strip()
+                res = db.sync_client_mutation(action, body.get("data") or {})
+                return self._send_json(res)
+
             if path == "/api/scan/register-book":
                 if not self._require_auth():
                     return

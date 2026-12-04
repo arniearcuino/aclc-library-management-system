@@ -38,6 +38,20 @@
     }
   }
 
+  function pushLocalBackend(action, data) {
+    try {
+      if (typeof window === 'undefined' || !/^https?:$/.test(window.location.protocol)) return;
+      const db = root.ACLCLibrary && root.ACLCLibrary.db;
+      const token = db && db.getAuthToken ? db.getAuthToken() : '';
+      const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+      fetch('/api/state/push', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action, data }),
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   function bookToSyncRow(book) {
     return {
       external_id: book.id,
@@ -119,12 +133,32 @@
     if (!cleanTitle) return { ok: false, error: 'Book title is required.' };
 
     const count = Math.max(1, parseInt(copies, 10) || 1);
+    const cleanIsbn = String(isbn || '').trim() || '978-0-00-000000-0';
+    const normIsbn = cleanIsbn.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (normIsbn && cleanIsbn !== '978-0-00-000000-0') {
+      const existing = s.catalogTitles.find(
+        (b) => String(b.isbn || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase() === normIsbn
+      );
+      if (existing) {
+        existing.copies = (Number(existing.copies) || 0) + count;
+        existing.available = (Number(existing.available) || 0) + count;
+        if (author && String(author).trim()) existing.author = String(author).trim();
+        if (coverUrl && String(coverUrl).trim()) existing.coverUrl = String(coverUrl).trim();
+        existing.updated_at = nowIso();
+        s.kpis.totalBooks += count;
+        s.kpis.availableCount += count;
+        queueSync('books', existing.id, bookToSyncRow(existing));
+        pushLocalBackend('upsertBook', existing);
+        getStateApi().commit();
+        return { ok: true, data: existing };
+      }
+    }
     const nextCover = coverIndex ? Number(coverIndex) : ((s.catalogTitles.length % 10) + 1);
     const book = {
       id: genId('book'),
       title: cleanTitle,
       author: String(author || '').trim() || 'ACLC Library Collection',
-      isbn: String(isbn || '').trim() || '978-0-00-000000-0',
+      isbn: cleanIsbn,
       category: String(category || '').trim() || 'General',
       copies: count,
       available: count,
@@ -137,6 +171,7 @@
     s.kpis.totalBooks += count;
     s.kpis.availableCount += count;
     queueSync('books', book.id, bookToSyncRow(book));
+    pushLocalBackend('addBook', book);
     getStateApi().commit();
     return { ok: true, data: book };
   }
@@ -166,6 +201,7 @@
     s.kpis.totalBooks = Math.max(0, s.kpis.totalBooks + delta);
     s.kpis.availableCount = Math.max(0, s.kpis.availableCount + availDelta);
     queueSync('books', book.id, bookToSyncRow(book));
+    pushLocalBackend('updateBook', book);
     getStateApi().commit();
     return { ok: true, data: book };
   }
@@ -178,6 +214,7 @@
     const [removed] = s.catalogTitles.splice(idx, 1);
     s.kpis.totalBooks = Math.max(0, s.kpis.totalBooks - (removed.copies || 0));
     s.kpis.availableCount = Math.max(0, s.kpis.availableCount - (removed.available || 0));
+    pushLocalBackend('deleteBook', removed);
     getStateApi().commit();
     return { ok: true, data: removed };
   }
@@ -313,6 +350,7 @@
       queueSync('members', memberMatch.id, memberToSyncRow(memberMatch));
     }
     queueSync('loans', loan.id, loanToSyncRow(loan));
+    pushLocalBackend('issueBook', loan);
 
     getStateApi().commit();
     return { ok: true, data: loan };
@@ -400,6 +438,7 @@
     }
 
     queueSync('loans', removed.id, loanToSyncRow(removed, { status: 'Returned', returned_at: returnedAt, updated_at: returnedAt }));
+    pushLocalBackend('returnBook', removed);
     getStateApi().commit();
     return { ok: true, data: returnedRecord };
   }
@@ -423,6 +462,7 @@
     }
     loan.updated_at = nowIso();
     queueSync('loans', loan.id, loanToSyncRow(loan));
+    pushLocalBackend('issueBook', loan);
 
     getStateApi().commit();
     return { ok: true, data: loan };
@@ -442,6 +482,7 @@
     }
     loan.updated_at = nowIso();
     queueSync('loans', loan.id, loanToSyncRow(loan));
+    pushLocalBackend('issueBook', loan);
 
     getStateApi().commit();
     return { ok: true, data: loan };

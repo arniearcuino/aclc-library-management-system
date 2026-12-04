@@ -199,12 +199,17 @@
           </div>
           <button type="button" id="cancelMixedBtn" class="text-[12.5px] text-[#6B7280] hover:text-[#111827] shrink-0">Cancel</button>
         </div>
-        <button type="button" id="mixedBorrowBtn" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0284C7] hover:bg-[#0369A1] text-white text-[13.5px] font-semibold">
-          Borrow Available Copy
-        </button>
-        <div class="pt-1 border-t border-[#F1F5F2]">
-          <div class="text-[12px] font-medium text-[#6B7280] mb-2">Or Return an Active Copy:</div>
-          <div id="mixedActiveLoansList" class="divide-y divide-[#F1F5F2] text-[13px]"></div>
+        <div class="space-y-2 pt-1 border-t border-[#F1F5F2]">
+          <label for="mixedBorrowerSelect" class="block text-[12px] font-medium text-[#374151]">Return Copy — Select Borrower:</label>
+          <select id="mixedBorrowerSelect" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] bg-white focus:outline-none focus:border-[#14532D]"></select>
+          <button type="button" id="mixedReturnSelectedBtn" class="tactile-btn w-full min-h-[42px] rounded-[8px] bg-[#0E4623] text-white text-[13px] font-semibold">
+            Return Selected Borrower's Copy
+          </button>
+        </div>
+        <div class="pt-2 border-t border-[#F1F5F2]">
+          <button type="button" id="mixedBorrowBtn" class="tactile-secondary w-full min-h-[42px] rounded-[8px] border border-[#0284C7]/40 bg-[#F0F9FF] hover:bg-[#E0F2FE] text-[#0369A1] text-[13px] font-semibold">
+            Borrow Available Copy
+          </button>
         </div>
       </section>
 
@@ -774,26 +779,22 @@
         };
         document.getElementById('cancelMixedBtn').onclick = hideActionPanels;
 
-        const listEl = document.getElementById('mixedActiveLoansList');
-        listEl.innerHTML = activeLoans.map((l, i) => `
-          <div class="py-2.5 flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="font-medium text-[#111827] truncate">${esc(l.borrower_name)}</div>
-              <div class="text-[12px] ${l.is_overdue ? 'text-[#B91C1C] font-medium' : 'text-[#6B7280]'} tabular-nums">Due ${esc(l.due_date)}${l.is_overdue ? ` · Overdue (₱${Number(l.fine_amount || 0).toFixed(2)})` : ''}</div>
-            </div>
-            <button type="button" data-mixed-return-idx="${i}" class="min-h-[34px] px-3 rounded-[6px] bg-[#0E4623] text-white text-[12px] font-semibold shrink-0">Return</button>
-          </div>
-        `).join('');
+        const selectEl = document.getElementById('mixedBorrowerSelect');
+        selectEl.innerHTML = activeLoans
+          .map((l, i) => {
+            const rec = l.receipt_no ? ` · ${l.receipt_no}` : '';
+            const ovd = l.is_overdue ? ` · Overdue ₱${Number(l.fine_amount || 0).toFixed(2)}` : '';
+            return `<option value="${i}">${esc(l.borrower_name)}${esc(rec)} · Due ${esc(l.due_date)}${esc(ovd)}</option>`;
+          })
+          .join('');
 
-        listEl.querySelectorAll('[data-mixed-return-idx]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const idx = Number(btn.getAttribute('data-mixed-return-idx'));
-            const loan = activeLoans[idx];
-            if (!loan) return;
-            hideActionPanels();
-            showReturnPanel({ book, loan, logs: loan.logs || data.logs || [], active_loans: activeLoans });
-          });
-        });
+        document.getElementById('mixedReturnSelectedBtn').onclick = () => {
+          const idx = Number(selectEl.value || 0);
+          const loan = activeLoans[idx];
+          if (!loan) return;
+          hideActionPanels();
+          showReturnPanel({ book, loan, logs: loan.logs || data.logs || [], active_loans: activeLoans });
+        };
 
         document.getElementById('mixedActionPanel').classList.remove('hidden');
       }

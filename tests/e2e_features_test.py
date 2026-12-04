@@ -203,11 +203,12 @@ def run_tests():
             expect(phone_page.locator("#editBarcodeModal")).to_be_hidden()
             expect(phone_page.locator("#savedBarcodesList")).to_contain_text("E2E Verified Author")
 
+            before_del_count = int(phone_page.locator("#savedBarcodesCount").inner_text())
             phone_page.locator("[data-del-barcode]").first.click()
             expect(phone_page.locator("#deleteConfirmModal")).to_be_visible()
             phone_page.click("#confirmDeleteBarcodeBtn")
             expect(phone_page.locator("#deleteConfirmModal")).to_be_hidden()
-            expect(phone_page.locator("#savedBarcodesCount")).to_have_text("0")
+            expect(phone_page.locator("#savedBarcodesCount")).to_have_text(str(before_del_count - 1))
 
             # 7. Real Browser Excel Export -> Clean Slate -> Import Preview -> Commit -> Revert
             page.click("button[data-nav='Books']")
