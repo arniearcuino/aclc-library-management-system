@@ -328,6 +328,39 @@ class LibraryDB:
             created = self._conn.execute("SELECT * FROM books WHERE id = ?", (cur.lastrowid,)).fetchone()
             return dict(created)
 
+    def update_book(self, identifier: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        clean = str(identifier or "").strip()
+        norm = self._norm_code(clean)
+        title = str(data.get("title") or "").strip()
+        isbn = str(data.get("isbn") or "").strip()
+        author = str(data.get("author") or "").strip()
+        category = str(data.get("category") or "General").strip() or "General"
+        if not title or not isbn:
+            raise ValueError("Title and barcode/ISBN are required")
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM books").fetchall()
+            target = None
+            for r in rows:
+                if str(r["id"]) == clean or self._norm_code(r["isbn"]) == norm:
+                    target = dict(r)
+                    break
+            if not target:
+                return None
+            next_copies = max(1, int(data.get("copies") or target["copies"] or 1))
+            delta = next_copies - int(target["copies"] or 1)
+            next_available = max(0, min(next_copies, int(target["available"] or 0) + delta))
+            self._conn.execute(
+                """
+                UPDATE books
+                SET title = ?, author = ?, isbn = ?, category = ?, copies = ?, available = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (title, author, isbn, category, next_copies, next_available, target["id"]),
+            )
+            self._conn.commit()
+            updated = self._conn.execute("SELECT * FROM books WHERE id = ?", (target["id"],)).fetchone()
+            return dict(updated)
+
     def delete_book(self, identifier: str) -> Optional[Dict[str, Any]]:
         clean = str(identifier or "").strip()
         norm = self._norm_code(clean)

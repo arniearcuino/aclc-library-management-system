@@ -1524,7 +1524,13 @@
         renderAcademicCalendar();
         syncRevertButton();
         ui.closeModal('excelImportExportModal');
-        ui.showToast(`Imported ${res.imported} records (${res.skippedDuplicates} duplicates skipped)`);
+        if (db && db.isSupabaseConnected && db.isSupabaseConnected()) {
+          db.flushSyncQueue(500).then((syncRes) => {
+            ui.showToast(`Imported ${res.imported} records to Supabase (${syncRes.flushed || 0} synced)`);
+          });
+        } else {
+          ui.showToast(`Imported ${res.imported} records (${res.skippedDuplicates} duplicates skipped)`);
+        }
       });
     }
 

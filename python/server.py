@@ -691,6 +691,21 @@ def create_handler(
                 broker.push(code=book["isbn"], target="syncAddBook", source="scanner", cover_url=book.get("cover_url", ""))
                 return self._send_json({"ok": True, "book": book})
 
+            if path == "/api/scan/update-book":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                    updated = db.update_book(str(body.get("id") or body.get("isbn") or ""), body)
+                except (ValueError, UnicodeDecodeError) as exc:
+                    return self._send_json({"ok": False, "error": str(exc)}, status=400)
+                if not updated:
+                    return self._send_json({"ok": False, "error": "Barcode not found"}, status=404)
+                broker.push(code=updated["isbn"], target="syncAddBook", source="scanner", cover_url=updated.get("cover_url", ""))
+                return self._send_json({"ok": True, "book": updated})
+
             if path == "/api/scan/delete-book":
                 if not self._require_auth():
                     return

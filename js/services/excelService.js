@@ -432,6 +432,62 @@
     });
 
     if (svc && svc.syncSequenceCounters) svc.syncSequenceCounters(s);
+
+    const db = root.ACLCLibrary && root.ACLCLibrary.db;
+    if (db && typeof db.enqueueSync === 'function') {
+      const ts = new Date().toISOString();
+      books.newItems.forEach((b) => {
+        db.enqueueSync('books', b.id, {
+          external_id: b.id,
+          title: b.title,
+          author: b.author || '',
+          isbn: b.isbn || '',
+          category: b.category || 'General',
+          copies: b.copies || 1,
+          available: b.available ?? b.copies ?? 1,
+          cover_index: b.coverIndex || 1,
+          cover_url: b.coverUrl || '',
+          updated_at: ts,
+        });
+      });
+      members.newItems.forEach((m) => {
+        db.enqueueSync('members', m.id, {
+          external_id: m.id,
+          student_id: m.studentId || '',
+          name: m.name,
+          dept: m.dept || 'BSIT',
+          active_loans: m.activeLoans || 0,
+          status: m.status || 'Active',
+          updated_at: ts,
+        });
+      });
+      loans.newItems.forEach((l) => {
+        db.enqueueSync('loans', l.id, {
+          external_id: l.id,
+          receipt_no: l.receiptNo || '',
+          title: l.title,
+          borrower: l.borrower,
+          borrowed: l.borrowed,
+          due: l.due,
+          status: l.status || 'Borrowed',
+          cover_index: l.coverIndex || 1,
+          cover_url: l.coverUrl || '',
+          updated_at: ts,
+        });
+      });
+      calendar.newItems.forEach((c, idx) => {
+        const extId = c.id || `cal-${idx}-${(c.title || '').slice(0, 20)}`;
+        db.enqueueSync('calendar_events', extId, {
+          external_id: extId,
+          term: c.term || '1st Semester',
+          title: c.title,
+          subtitle: c.subtitle || '',
+          date_range: c.dateRange || '',
+          updated_at: ts,
+        });
+      });
+    }
+
     stateApi.commit();
 
     return {

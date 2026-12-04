@@ -190,11 +190,11 @@
         </button>
       </section>
 
-      <!-- Saved Barcodes List (with Delete) -->
+      <!-- Saved Barcodes List (with Edit & Delete) -->
       <details id="savedBarcodesDetails" class="bg-white border border-[#E5ECE7] rounded-[12px] p-4 text-[13px]">
         <summary class="cursor-pointer font-semibold text-[#111827] flex items-center justify-between select-none">
           <span>Saved Barcodes (<span id="savedBarcodesCount" class="tabular-nums">0</span>)</span>
-          <span class="text-[12px] font-normal text-[#6B7280]">Tap to view / delete</span>
+          <span class="text-[12px] font-normal text-[#6B7280]">Tap to view / edit / delete</span>
         </summary>
         <div id="savedBarcodesList" class="mt-3 divide-y divide-[#F1F5F2]"></div>
       </details>
@@ -295,6 +295,59 @@
       </div>
     </div>
   </section>
+
+  <!-- Edit Saved Barcode Modal -->
+  <div id="editBarcodeModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="editBarcodeTitle">
+    <div class="bg-white rounded-[12px] border border-[#E5ECE7] shadow-xl w-full max-w-[400px] p-5">
+      <div class="flex items-center justify-between pb-3 border-b border-[#EEF2EF]">
+        <h3 id="editBarcodeTitle" class="text-[15px] font-semibold text-[#111827]">Edit Saved Barcode</h3>
+        <button type="button" id="closeEditBarcodeBtn" class="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-[8px] text-[#6B7280] hover:bg-[#F5F7F5]" aria-label="Close">&times;</button>
+      </div>
+      <form id="editBarcodeForm" class="mt-4 space-y-3 text-[13px]">
+        <input type="hidden" id="editBookId" />
+        <div>
+          <label for="editBookTitle" class="block font-medium text-[#374151] mb-1">Book Title</label>
+          <input id="editBookTitle" type="text" required class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <div>
+          <label for="editBookAuthor" class="block font-medium text-[#374151] mb-1">Author</label>
+          <input id="editBookAuthor" type="text" placeholder="e.g. Robert C. Martin" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="editBookIsbn" class="block font-medium text-[#374151] mb-1">ISBN / Barcode</label>
+            <input id="editBookIsbn" type="text" required class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 tabular-nums focus:outline-none focus:border-[#14532D]" />
+          </div>
+          <div>
+            <label for="editBookCopies" class="block font-medium text-[#374151] mb-1">Copies</label>
+            <input id="editBookCopies" type="number" min="1" required class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 tabular-nums focus:outline-none focus:border-[#14532D]" />
+          </div>
+        </div>
+        <div>
+          <label for="editBookCategory" class="block font-medium text-[#374151] mb-1">Category</label>
+          <input id="editBookCategory" type="text" placeholder="General" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" id="cancelEditBarcodeBtn" class="min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] text-[#374151] font-medium hover:bg-[#F5F7F5]">Cancel</button>
+          <button type="submit" class="min-h-[40px] px-4 rounded-[8px] bg-[#0E4623] text-white font-semibold hover:bg-[#14532D]">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Saved Barcode Confirmation Modal -->
+  <div id="deleteConfirmModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="deleteConfirmTitle">
+    <div class="bg-white rounded-[12px] border border-[#E5ECE7] shadow-xl w-full max-w-[360px] p-5 space-y-3">
+      <h3 id="deleteConfirmTitle" class="text-[15px] font-semibold text-[#111827]">Delete Saved Barcode?</h3>
+      <p class="text-[13px] text-[#4B5563]">
+        Are you sure you want to delete <strong id="deleteTargetName" class="text-[#111827]"></strong> (<span id="deleteTargetIsbn" class="tabular-nums"></span>)? This removes it from the scanner database and library catalog.
+      </p>
+      <div class="pt-2 flex justify-end gap-2">
+        <button type="button" id="cancelDeleteBarcodeBtn" class="min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] text-[#374151] font-medium hover:bg-[#F5F7F5]">Cancel</button>
+        <button type="button" id="confirmDeleteBarcodeBtn" class="min-h-[40px] px-4 rounded-[8px] bg-[#B91C1C] text-white font-semibold hover:bg-[#991B1B]">Delete</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" class="toast-el fixed bottom-5 right-5 z-50 bg-[#0A3B1E] text-white text-[13px] font-medium px-4 py-2.5 rounded-[8px] shadow-lg" role="status" aria-live="polite"></div>
 
@@ -464,6 +517,136 @@
         panel.setAttribute('aria-hidden', 'true');
       }
 
+      function getSupabaseConfig() {
+        const env = rootEnv();
+        const url = String(env.SUPABASE_URL || '').trim().replace(/\/$/, '');
+        const key = String(env.SUPABASE_ANON_KEY || '').trim();
+        const token = getToken();
+        if (!url || !key || !token) return null;
+        return { url, key, token };
+      }
+
+      function rootEnv() {
+        return (window && window.ACLC_ENV) || {};
+      }
+
+      async function syncBookToSupabase(action, book) {
+        const sb = getSupabaseConfig();
+        if (!sb || !book) return;
+        try {
+          if (action === 'delete') {
+            if (!book.isbn) return;
+            await fetch(`${sb.url}/rest/v1/books?isbn=eq.${encodeURIComponent(book.isbn)}`, {
+              method: 'DELETE',
+              headers: {
+                apikey: sb.key,
+                Authorization: `Bearer ${sb.token}`,
+              },
+            });
+            return;
+          }
+          const payload = [{
+            external_id: book.external_id || `scan-book-${book.id}`,
+            title: book.title,
+            author: book.author || '',
+            isbn: book.isbn,
+            category: book.category || 'General',
+            copies: Number(book.copies) || 1,
+            available: Number(book.available ?? book.copies) || 1,
+            cover_index: Number(book.cover_index) || 1,
+            cover_url: book.cover_url || '',
+            updated_at: new Date().toISOString(),
+          }];
+          await fetch(`${sb.url}/rest/v1/books?on_conflict=external_id`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: sb.key,
+              Authorization: `Bearer ${sb.token}`,
+              Prefer: 'resolution=merge-duplicates,return=minimal',
+            },
+            body: JSON.stringify(payload),
+          });
+        } catch (_) {}
+      }
+
+      let pendingDeleteId = null;
+
+      function openEditBarcodeModal(book) {
+        document.getElementById('editBookId').value = book.id;
+        document.getElementById('editBookTitle').value = book.title || '';
+        document.getElementById('editBookAuthor').value = book.author || '';
+        document.getElementById('editBookIsbn').value = book.isbn || '';
+        document.getElementById('editBookCopies').value = String(book.copies || 1);
+        document.getElementById('editBookCategory').value = book.category || 'General';
+        document.getElementById('editBarcodeModal').classList.remove('hidden');
+      }
+
+      function closeEditBarcodeModal() {
+        document.getElementById('editBarcodeModal').classList.add('hidden');
+      }
+
+      function openDeleteConfirmModal(book) {
+        pendingDeleteId = book.id;
+        document.getElementById('deleteTargetName').textContent = book.title || 'Untitled Book';
+        document.getElementById('deleteTargetIsbn').textContent = book.isbn || '';
+        document.getElementById('deleteConfirmModal').classList.remove('hidden');
+      }
+
+      function closeDeleteConfirmModal() {
+        pendingDeleteId = null;
+        document.getElementById('deleteConfirmModal').classList.add('hidden');
+      }
+
+      document.getElementById('closeEditBarcodeBtn').addEventListener('click', closeEditBarcodeModal);
+      document.getElementById('cancelEditBarcodeBtn').addEventListener('click', closeEditBarcodeModal);
+      document.getElementById('cancelDeleteBarcodeBtn').addEventListener('click', closeDeleteConfirmModal);
+
+      document.getElementById('editBarcodeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+          id: document.getElementById('editBookId').value,
+          title: document.getElementById('editBookTitle').value.trim(),
+          author: document.getElementById('editBookAuthor').value.trim(),
+          isbn: document.getElementById('editBookIsbn').value.trim(),
+          copies: parseInt(document.getElementById('editBookCopies').value, 10) || 1,
+          category: document.getElementById('editBookCategory').value.trim() || 'General',
+        };
+        const res = await fetch('/api/scan/update-book', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const resData = await res.json().catch(() => ({}));
+          if (resData.book) syncBookToSupabase('upsert', resData.book);
+          closeEditBarcodeModal();
+          showToast('Saved barcode updated');
+          loadSavedBarcodes();
+        } else {
+          const err = await res.json().catch(() => ({}));
+          showToast(err.error || 'Failed to update barcode');
+        }
+      });
+
+      document.getElementById('confirmDeleteBarcodeBtn').addEventListener('click', async () => {
+        if (!pendingDeleteId) return;
+        const delRes = await fetch('/api/scan/delete-book', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ id: pendingDeleteId }),
+        });
+        closeDeleteConfirmModal();
+        if (delRes.ok) {
+          const delData = await delRes.json().catch(() => ({}));
+          if (delData.book) syncBookToSupabase('delete', delData.book);
+          showToast('Barcode deleted');
+          loadSavedBarcodes();
+        } else {
+          showToast('Failed to delete barcode');
+        }
+      });
+
       async function loadSavedBarcodes() {
         try {
           const res = await fetch('/api/books', { headers: authHeaders() });
@@ -482,25 +665,27 @@
                 ${b.cover_url ? `<img src="${esc(b.cover_url)}" alt="" class="w-6 h-8 rounded-[3px] object-cover shrink-0 border border-[#E5ECE7]" />` : `<div class="w-6 h-8 rounded-[3px] bg-[#E6F4EA] text-[#14532D] text-[10px] font-bold flex items-center justify-center shrink-0">BK</div>`}
                 <div class="min-w-0">
                   <div class="font-medium text-[#111827] truncate">${esc(b.title)}</div>
-                  <div class="text-[12px] text-[#6B7280] tabular-nums">${esc(b.isbn)} · ${b.available}/${b.copies} avail</div>
+                  <div class="text-[12px] text-[#6B7280] truncate tabular-nums">${b.author ? `${esc(b.author)} · ` : ''}${esc(b.isbn)} · ${b.available}/${b.copies} avail</div>
                 </div>
               </div>
-              <button type="button" data-del-barcode="${b.id}" class="min-h-[34px] px-2.5 rounded-[6px] border border-[#E5ECE7] text-[12px] font-medium text-[#B91C1C] hover:bg-[#FEF5F5] shrink-0">Delete</button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-edit-barcode="${b.id}" class="min-h-[34px] px-2.5 rounded-[6px] border border-[#E5ECE7] text-[12px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Edit</button>
+                <button type="button" data-del-barcode="${b.id}" class="min-h-[34px] px-2.5 rounded-[6px] border border-[#E5ECE7] text-[12px] font-medium text-[#B91C1C] hover:bg-[#FEF5F5]">Delete</button>
+              </div>
             </div>
           `).join('');
 
+          const bookById = new Map(books.map((b) => [String(b.id), b]));
+          listEl.querySelectorAll('[data-edit-barcode]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const book = bookById.get(String(btn.getAttribute('data-edit-barcode')));
+              if (book) openEditBarcodeModal(book);
+            });
+          });
           listEl.querySelectorAll('[data-del-barcode]').forEach((btn) => {
-            btn.addEventListener('click', async () => {
-              const id = btn.getAttribute('data-del-barcode');
-              const delRes = await fetch('/api/scan/delete-book', {
-                method: 'POST',
-                headers: authHeaders(),
-                body: JSON.stringify({ id }),
-              });
-              if (delRes.ok) {
-                showToast('Barcode deleted');
-                loadSavedBarcodes();
-              }
+            btn.addEventListener('click', () => {
+              const book = bookById.get(String(btn.getAttribute('data-del-barcode')));
+              if (book) openDeleteConfirmModal(book);
             });
           });
         } catch (_) {}
@@ -933,6 +1118,7 @@
           });
           const data = await res.json();
           if (!res.ok || !data.ok) { showToast(data.error || 'Could not save book'); return; }
+          if (data.book) syncBookToSupabase('upsert', data.book);
           hideActionPanels();
           loadSavedBarcodes();
           showToast(`Saved "${data.book.title}"`);

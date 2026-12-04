@@ -194,9 +194,19 @@ def run_tests():
             phone_page.click("#confirmCleanReturnBtn")
             expect(phone_page.locator("#returnClearancePanel")).to_be_hidden()
 
-            # Step D: Delete saved barcode
+            # Step D: Edit saved barcode author, then Delete with confirmation popup
             phone_page.click("#savedBarcodesDetails summary")
+            phone_page.locator("[data-edit-barcode]").first.click()
+            expect(phone_page.locator("#editBarcodeModal")).to_be_visible()
+            phone_page.fill("#editBookAuthor", "E2E Verified Author")
+            phone_page.click("#editBarcodeForm button[type='submit']")
+            expect(phone_page.locator("#editBarcodeModal")).to_be_hidden()
+            expect(phone_page.locator("#savedBarcodesList")).to_contain_text("E2E Verified Author")
+
             phone_page.locator("[data-del-barcode]").first.click()
+            expect(phone_page.locator("#deleteConfirmModal")).to_be_visible()
+            phone_page.click("#confirmDeleteBarcodeBtn")
+            expect(phone_page.locator("#deleteConfirmModal")).to_be_hidden()
             expect(phone_page.locator("#savedBarcodesCount")).to_have_text("0")
 
             # 7. Real Browser Excel Export -> Clean Slate -> Import Preview -> Commit -> Revert
