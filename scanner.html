@@ -1301,10 +1301,18 @@
         const params = new URLSearchParams(window.location.search || '');
         const initialCode = (params.get('code') || '').trim();
         const initialAction = (params.get('action') || '').trim().toLowerCase();
+        const initialRequester = (params.get('requester') || '').trim();
+        if (initialRequester) {
+          const skyInput = document.getElementById('skyIdInput');
+          if (skyInput) skyInput.value = initialRequester;
+        }
         if (initialCode) {
           setTimeout(() => handleScannedCode(initialCode, false), 150);
         } else if (initialAction === 'return') {
           showToast('Scan the book barcode to open Return & Clearance');
+          document.getElementById('manualCodeInput')?.focus();
+        } else if (initialAction === 'borrow') {
+          showToast('Scan the book barcode to issue reservation');
           document.getElementById('manualCodeInput')?.focus();
         }
       });

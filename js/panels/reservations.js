@@ -47,6 +47,7 @@
                          </div>
                          <div class="flex items-center gap-3 shrink-0">
                            <span class="inline-block rounded-full px-2.5 py-1 text-[12px] font-medium leading-none ${badgeClass}">${ui.escapeHtml(r.status)}</span>
+                           <button type="button" data-scan-issue-res="${ui.escapeHtml(r.id)}" class="text-[12.5px] font-medium text-[#0369A1] hover:underline">Scan to Issue</button>
                            <button type="button" data-fulfill-res="${ui.escapeHtml(r.id)}" class="text-[12.5px] font-medium text-[#14532D] hover:underline">Issue Now</button>
                            <button type="button" data-cancel-res="${ui.escapeHtml(r.id)}" class="text-[12.5px] font-medium text-[#B91C1C] hover:underline">Cancel</button>
                          </div>
@@ -64,6 +65,24 @@
 
     const emptyBtn = document.getElementById('emptyAddReservationBtn');
     if (emptyBtn) emptyBtn.addEventListener('click', () => ui.openModal('addReservationModal'));
+
+    container.querySelectorAll('[data-scan-issue-res]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const resId = btn.getAttribute('data-scan-issue-res');
+        const reservation = s.reservations.find((r) => String(r.id) === String(resId));
+        if (!reservation) return;
+        const matchBook = (s.catalogTitles || []).find(
+          (b) => b.title.trim().toLowerCase() === reservation.title.trim().toLowerCase()
+        );
+        const baseUrl = root.ACLCLibrary.scannerBridge
+          ? root.ACLCLibrary.scannerBridge.getScannerPageUrl()
+          : '/scan';
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        const codeParam = matchBook && matchBook.isbn ? `&code=${encodeURIComponent(matchBook.isbn)}` : '';
+        const reqParam = reservation.requester ? `&requester=${encodeURIComponent(reservation.requester)}` : '';
+        window.open(`${baseUrl}${sep}action=borrow${codeParam}${reqParam}`, '_blank', 'noopener');
+      });
+    });
 
     container.querySelectorAll('[data-fulfill-res]').forEach((btn) => {
       btn.addEventListener('click', () => {

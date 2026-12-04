@@ -469,6 +469,9 @@
 
     s.reservations.unshift(reservation);
     s.kpis.reservedCount = (s.kpis.reservedCount || 0) + 1;
+    if (!findMemberByName(s, cleanRequester)) {
+      addMember({ name: cleanRequester, dept: reservation.dept, status: 'Active' });
+    }
     queueSync('reservations', reservation.id, {
       external_id: reservation.id,
       book_title: reservation.title,
