@@ -133,7 +133,12 @@ def run_tests():
             page.click("#addBookForm button[type='submit']")
             assert "Clean Code" in page.locator("#booksTableBody").inner_text()
 
-            # 5. Smart ID Scanner in Issue Book
+            # 5. Smart ID Scanner in Issue Book (member registered first, then scanned in Issue Book)
+            page.click("button[data-nav='Members']")
+            page.click("#panelAddMemberBtn")
+            page.fill("#newMemberStudentId", "2025-0888")
+            page.fill("#newMemberName", "De La Cruz, Jose P. Jr.")
+            page.click("#addMemberForm button[type='submit']")
             page.click("button[data-nav='Dashboard']")
             page.click("#openIssueBookBtn")
             page.fill("#issueTitle", "Database Systems Concepts")

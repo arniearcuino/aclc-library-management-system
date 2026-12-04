@@ -332,6 +332,7 @@
     document.getElementById('drawerReturnBtn').addEventListener('click', () => {
       const idx = state.getUi().selectedLoanIdx;
       if (idx === null || idx === undefined) return;
+      const snap = service.captureLoanSnapshot ? service.captureLoanSnapshot() : null;
       const cashInput = document.getElementById('drawerCashTendered');
       const res = service.returnBook(idx, cashInput ? { tendered: cashInput.value } : {});
       if (!res.ok) {
@@ -341,13 +342,20 @@
       ui.syncKpis();
       renderActivePanel();
       panels.dashboard.render();
-      if (res.data.fineAmount > 0) {
-        ui.showToast(
-          `Returned "${res.data.title}" · Fine ₱${Number(res.data.fineAmount).toLocaleString()} · Change ₱${Number(res.data.change || 0).toLocaleString()}`
-        );
-      } else {
-        ui.showToast(`Returned "${res.data.title}"`);
-      }
+      const toastMsg =
+        res.data.fineAmount > 0
+          ? `Returned "${res.data.title}" · Fine ₱${Number(res.data.fineAmount).toLocaleString()} · Change ₱${Number(res.data.change || 0).toLocaleString()}`
+          : `Returned "${res.data.title}"`;
+      ui.showToast(toastMsg, snap ? {
+        actionLabel: 'Undo',
+        onAction: () => {
+          service.restoreLoanSnapshot(snap);
+          ui.syncKpis();
+          renderActivePanel();
+          panels.dashboard.render();
+          ui.showToast(`Undid return of "${res.data.title}"`);
+        },
+      } : undefined);
       state.setUi({ selectedLoanIdx: null });
       ui.closeModal('loanDetailDrawer');
     });
@@ -585,12 +593,22 @@
           return;
         }
       }
+      const snap = service.captureLoanSnapshot ? service.captureLoanSnapshot() : null;
       const res = service.returnBook(idx);
       if (res.ok) {
         ui.syncKpis();
         renderActivePanel();
         panels.dashboard.render();
-        ui.showToast(`Returned "${res.data.title}"`);
+        ui.showToast(`Returned "${res.data.title}"`, snap ? {
+          actionLabel: 'Undo',
+          onAction: () => {
+            service.restoreLoanSnapshot(snap);
+            ui.syncKpis();
+            renderActivePanel();
+            panels.dashboard.render();
+            ui.showToast(`Undid return of "${res.data.title}"`);
+          },
+        } : undefined);
       }
       ui.closeModal('returnBookModal');
     });
@@ -1527,6 +1545,13 @@
         });
       }
       syncFromBackend();
+      if (service && typeof service.syncOverdueStatuses === 'function') {
+        if (service.syncOverdueStatuses() > 0) {
+          ui.syncKpis();
+          renderActivePanel();
+          panels.dashboard.render();
+        }
+      }
       if (db && db.isSupabaseConnected && db.isSupabaseConnected()) {
         db.syncFromSupabase().then((ok) => {
           if (ok) {

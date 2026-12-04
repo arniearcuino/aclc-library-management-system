@@ -308,12 +308,23 @@
     }
 
     const catalogMatch = findCatalogBookByTitle(s, cleanTitle);
-    if (catalogMatch && catalogMatch.available <= 0) {
+    if (!catalogMatch) {
+      return { ok: false, error: 'Book not found in catalog. Add it in Books first.' };
+    }
+    if (catalogMatch.available <= 0) {
       return { ok: false, error: `No available copies of "${catalogMatch.title}".` };
     }
 
-    const memberMatch = findMemberByName(s, cleanBorrower);
-    if (memberMatch && memberMatch.status === 'Inactive') {
+    const bLower = cleanBorrower.toLowerCase();
+    const memberMatch = s.memberList.find(
+      (m) =>
+        m.name.trim().toLowerCase() === bLower ||
+        (m.studentId && String(m.studentId).trim().toLowerCase() === bLower)
+    );
+    if (!memberMatch) {
+      return { ok: false, error: 'Borrower not found in Members. Register the member first.' };
+    }
+    if (memberMatch.status === 'Inactive') {
       return { ok: false, error: `Member "${memberMatch.name}" is inactive.` };
     }
 
@@ -330,8 +341,8 @@
     const loan = {
       id: genId('loan'),
       receiptNo,
-      title: catalogMatch ? catalogMatch.title : cleanTitle,
-      borrower: cleanBorrower,
+      title: catalogMatch.title,
+      borrower: memberMatch.name,
       borrowed: todayStr,
       due: dueStr,
       status: 'Borrowed',
@@ -886,6 +897,59 @@
     };
   }
 
+  function captureLoanSnapshot() {
+    const s = getStateApi().get();
+    return JSON.parse(
+      JSON.stringify({
+        borrowedBooks: s.borrowedBooks || [],
+        returnedHistory: s.returnedHistory || [],
+        catalogTitles: s.catalogTitles || [],
+        memberList: s.memberList || [],
+        kpis: s.kpis || {},
+      })
+    );
+  }
+
+  function restoreLoanSnapshot(snapshot) {
+    if (!snapshot) return { ok: false, error: 'Nothing to undo.' };
+    const s = getStateApi().get();
+    s.borrowedBooks = snapshot.borrowedBooks || [];
+    s.returnedHistory = snapshot.returnedHistory || [];
+    s.catalogTitles = snapshot.catalogTitles || [];
+    s.memberList = snapshot.memberList || [];
+    s.kpis = snapshot.kpis || s.kpis;
+    getStateApi().commit();
+    return { ok: true };
+  }
+
+  function syncOverdueStatuses(referenceDate) {
+    const s = getStateApi().get();
+    const ref = referenceDate ? new Date(referenceDate) : new Date();
+    if (Number.isNaN(ref.getTime())) return 0;
+    const todayStart = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate()).getTime();
+    let changed = 0;
+
+    (s.borrowedBooks || []).forEach((loan) => {
+      if (loan.status !== 'Borrowed') return;
+      if (/^loan-[1-5]$/.test(String(loan.id || ''))) return;
+      const due = new Date(loan.due);
+      if (Number.isNaN(due.getTime())) return;
+      const dueStart = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime();
+      if (todayStart > dueStart) {
+        loan.status = 'Overdue';
+        loan.updated_at = nowIso();
+        s.kpis.overdueCount = (Number(s.kpis.overdueCount) || 0) + 1;
+        queueSync('loans', loan.id, loanToSyncRow(loan));
+        changed += 1;
+      }
+    });
+
+    if (changed > 0) {
+      getStateApi().commit();
+    }
+    return changed;
+  }
+
   const service = {
     addBook,
     updateBook,
@@ -905,6 +969,9 @@
     checkClearance,
     settleClearance,
     computeLoanFine,
+    captureLoanSnapshot,
+    restoreLoanSnapshot,
+    syncOverdueStatuses,
     lookupIsbn,
     generateOverdueNotices,
     syncSequenceCounters,

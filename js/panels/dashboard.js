@@ -182,12 +182,6 @@
       </div>
       ${fineSectionHtml}
       <div class="pt-2 flex flex-wrap gap-2">
-        <button type="button" id="drawerRenewBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
-          Renew (+7 days)
-        </button>
-        <button type="button" id="drawerToggleOverdueBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5]">
-          ${toggleLabel}
-        </button>
         <button type="button" id="drawerPrintReceiptBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5]">
           Print Receipt
         </button>
@@ -195,6 +189,19 @@
           Scan to Return (/scan)
         </button>
       </div>
+      <details id="drawerAdjustLoanDetails" class="pt-2 border-t border-[#F1F5F2]">
+        <summary class="cursor-pointer text-[12.5px] font-medium text-[#6B7280] hover:text-[#111827] select-none py-1">
+          Adjust Loan / Status
+        </summary>
+        <div class="pt-2 flex flex-wrap gap-2">
+          <button type="button" id="drawerRenewBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+            Renew (+7 days)
+          </button>
+          <button type="button" id="drawerToggleOverdueBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#B91C1C] hover:bg-[#FEF5F5]">
+            ${toggleLabel}
+          </button>
+        </div>
+      </details>
     `;
 
     const cashInput = document.getElementById('drawerCashTendered');
@@ -237,6 +244,7 @@
     }
 
     document.getElementById('drawerRenewBtn').addEventListener('click', () => {
+      const snap = root.ACLCLibrary.service.captureLoanSnapshot ? root.ACLCLibrary.service.captureLoanSnapshot() : null;
       const res = root.ACLCLibrary.service.renewLoan(idx, 7);
       if (res.ok) {
         ui.syncKpis();
@@ -245,11 +253,24 @@
           root.ACLCLibrary.panels.circulation.render(document.getElementById('secondaryContent'));
         }
         openLoanDetail(idx);
-        ui.showToast(`Extended due date to ${res.data.due}`);
+        ui.showToast(`Extended due date to ${res.data.due}`, snap ? {
+          actionLabel: 'Undo',
+          onAction: () => {
+            root.ACLCLibrary.service.restoreLoanSnapshot(snap);
+            ui.syncKpis();
+            render();
+            if (state.getUi().activeView === 'Circulation') {
+              root.ACLCLibrary.panels.circulation.render(document.getElementById('secondaryContent'));
+            }
+            openLoanDetail(idx);
+            ui.showToast('Undid renewal');
+          },
+        } : undefined);
       }
     });
 
     document.getElementById('drawerToggleOverdueBtn').addEventListener('click', () => {
+      const snap = root.ACLCLibrary.service.captureLoanSnapshot ? root.ACLCLibrary.service.captureLoanSnapshot() : null;
       const res = root.ACLCLibrary.service.toggleLoanStatus(idx);
       if (res.ok) {
         ui.syncKpis();
@@ -258,7 +279,19 @@
           root.ACLCLibrary.panels.circulation.render(document.getElementById('secondaryContent'));
         }
         openLoanDetail(idx);
-        ui.showToast(`Marked as ${res.data.status}`);
+        ui.showToast(`Marked as ${res.data.status}`, snap ? {
+          actionLabel: 'Undo',
+          onAction: () => {
+            root.ACLCLibrary.service.restoreLoanSnapshot(snap);
+            ui.syncKpis();
+            render();
+            if (state.getUi().activeView === 'Circulation') {
+              root.ACLCLibrary.panels.circulation.render(document.getElementById('secondaryContent'));
+            }
+            openLoanDetail(idx);
+            ui.showToast('Undid status change');
+          },
+        } : undefined);
       }
     });
 

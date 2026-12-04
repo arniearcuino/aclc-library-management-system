@@ -79,10 +79,12 @@ def run_tests():
         page.click("#emptyClearFilterBtn")
         assert page.locator("#borrowedTableBody tr").count() == 5
 
-        # 3. Loan Detail Drawer (Renew, Toggle Overdue, Return)
+        # 3. Loan Detail Drawer (Adjust Loan toggle -> Renew, Toggle Overdue, Return)
         page.locator("#borrowedTableBody tr").first.click()
         assert page.locator("#loanDetailDrawer").evaluate("el => el.classList.contains('is-open')")
+        page.click("#drawerAdjustLoanDetails summary")
         page.click("#drawerRenewBtn")
+        page.click("#drawerAdjustLoanDetails summary")
         page.click("#drawerToggleOverdueBtn")
         page.click("#drawerReturnBtn")
         assert page.locator("#borrowedTableBody tr").count() == 4

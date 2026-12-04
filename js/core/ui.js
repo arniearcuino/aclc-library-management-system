@@ -198,14 +198,28 @@
     }
   }
 
-  function showToast(msg) {
+  function showToast(msg, options) {
     if (typeof document === 'undefined') return;
     const t = document.getElementById('toast');
     if (!t) return;
-    t.textContent = msg;
+    const opts = options && typeof options === 'object' ? options : {};
+    if (opts.actionLabel && typeof opts.onAction === 'function') {
+      t.innerHTML = `<div class="flex items-center gap-2.5"><span>${escapeHtml(msg)}</span><button type="button" id="toastActionBtn" class="px-2.5 py-0.5 rounded bg-white/20 hover:bg-white/30 text-white font-semibold text-[12px] shrink-0">${escapeHtml(opts.actionLabel)}</button></div>`;
+      const actBtn = document.getElementById('toastActionBtn');
+      if (actBtn) {
+        actBtn.addEventListener('click', () => {
+          clearTimeout(toastTimer);
+          t.classList.remove('is-visible');
+          opts.onAction();
+        });
+      }
+    } else {
+      t.textContent = msg;
+    }
     t.classList.add('is-visible');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('is-visible'), 2600);
+    const duration = Number(opts.durationMs) || (opts.actionLabel ? 5000 : 2600);
+    toastTimer = setTimeout(() => t.classList.remove('is-visible'), duration);
   }
 
   function openModal(id) {

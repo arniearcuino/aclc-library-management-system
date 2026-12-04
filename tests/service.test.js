@@ -353,6 +353,8 @@ test('db auth token helpers and AbortController timeout', async () => {
 test('overdue fine payment, change calculation, payment slip, and exam-period notification', () => {
   stateApi.reset();
   const s = stateApi.get();
+  service.addBook({ title: 'Clean Code', copies: 2 });
+  service.addMember({ name: 'Dela Cruz, Juan', dept: 'BSIT' });
   // Create a loan and mark it overdue with a known past due date
   const issued = service.issueBook({ title: 'Clean Code', borrower: 'Dela Cruz, Juan', due: 'May 01, 2025' });
   assert.equal(issued.ok, true);
@@ -394,6 +396,25 @@ test('overdue fine payment, change calculation, payment slip, and exam-period no
   assert.match(stateApi.get().notifications[0].title, /Final Clearance Active/);
 
   assert.equal(dbApi.getPendingSyncCount() >= 1, true);
+
+  // Strict Issue Book guard: reject unregistered book or unregistered borrower
+  const badBook = service.issueBook({ title: 'Nonexistent Book XYZ', borrower: 'Dela Cruz, Juan' });
+  assert.equal(badBook.ok, false);
+  const badBorrower = service.issueBook({ title: 'Clean Code', borrower: 'Unregistered Person XYZ' });
+  assert.equal(badBorrower.ok, false);
+
+  // Undo snapshot + auto-overdue by due date
+  const issued2 = service.issueBook({ title: 'Clean Code', borrower: 'Dela Cruz, Juan', due: 'Jun 01, 2026' });
+  assert.equal(issued2.ok, true);
+  assert.equal(service.syncOverdueStatuses('2026-06-05T00:00:00Z'), 1);
+  assert.equal(stateApi.get().borrowedBooks[0].status, 'Overdue');
+  const snap = service.captureLoanSnapshot();
+  const beforeLen = stateApi.get().borrowedBooks.length;
+  const retRes = service.returnBook(0, { tendered: 100, referenceDate: '2026-06-05T00:00:00Z' });
+  assert.equal(retRes.ok, true);
+  assert.equal(stateApi.get().borrowedBooks.length, beforeLen - 1);
+  service.restoreLoanSnapshot(snap);
+  assert.equal(stateApi.get().borrowedBooks.length, beforeLen);
 });
 
 
