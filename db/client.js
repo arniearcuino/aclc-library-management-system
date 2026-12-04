@@ -165,6 +165,20 @@
     if (!Number.isFinite(Number(saved.nextReceiptSeq))) {
       saved.nextReceiptSeq = base.nextReceiptSeq || 1;
     }
+    if (Array.isArray(saved.catalogTitles)) {
+      saved.catalogTitles.forEach((b, i) => {
+        if (!b.id || Number.isNaN(b.id) || String(b.id) === 'NaN') {
+          b.id = `book-healed-${Date.now()}-${i}`;
+        }
+      });
+    }
+    if (Array.isArray(saved.memberList)) {
+      saved.memberList.forEach((m, i) => {
+        if (!m.id || Number.isNaN(m.id) || String(m.id) === 'NaN') {
+          m.id = `mem-healed-${Date.now()}-${i}`;
+        }
+      });
+    }
     return saved;
   }
 

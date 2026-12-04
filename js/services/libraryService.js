@@ -69,10 +69,10 @@
     return {
       external_id: loan.id,
       receipt_no: loan.receiptNo || '',
-      title: loan.title,
-      borrower: loan.borrower,
-      borrowed: loan.borrowed,
-      due: loan.due,
+      book_title: loan.title,
+      borrower_name: loan.borrower,
+      borrowed_date: loan.borrowed,
+      due_date: loan.due,
       status: loan.status,
       cover_index: loan.coverIndex || 1,
       cover_url: loan.coverUrl || '',
@@ -471,8 +471,8 @@
     s.kpis.reservedCount = (s.kpis.reservedCount || 0) + 1;
     queueSync('reservations', reservation.id, {
       external_id: reservation.id,
-      title: reservation.title,
-      requester: reservation.requester,
+      book_title: reservation.title,
+      requester_name: reservation.requester,
       dept: reservation.dept,
       requested_date: reservation.requestedDate,
       status: reservation.status,

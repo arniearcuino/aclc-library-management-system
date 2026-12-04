@@ -1111,6 +1111,17 @@
           });
         }
 
+        cur.catalogTitles.forEach((b, i) => {
+          if (!b.id || Number.isNaN(b.id) || String(b.id) === 'NaN') {
+            b.id = `book-healed-${Date.now()}-${i}`;
+          }
+        });
+        cur.memberList.forEach((m, i) => {
+          if (!m.id || Number.isNaN(m.id) || String(m.id) === 'NaN') {
+            m.id = `mem-healed-${Date.now()}-${i}`;
+          }
+        });
+
         const existingByIsbn = new Map(
           cur.catalogTitles.map((b) => [String(b.isbn || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(), b])
         );
@@ -1133,7 +1144,7 @@
             copiesDelta += nextCopies;
             availDelta += nextAvail;
             cur.catalogTitles.unshift({
-              id: cur.nextBookId++,
+              id: b.external_id || (b.id ? `scan-book-${b.id}` : `book-${Date.now()}-${Math.floor(Math.random() * 1000)}`),
               title: b.title,
               author: b.author || '',
               isbn: b.isbn,
@@ -1154,7 +1165,7 @@
           if (key && !existingMembers.has(key)) {
             existingMembers.add(key);
             cur.memberList.unshift({
-              id: cur.nextMemberId++,
+              id: m.external_id || (m.id ? `scan-mem-${m.id}` : `mem-${Date.now()}-${Math.floor(Math.random() * 1000)}`),
               studentId: m.student_id || '',
               name: m.name,
               dept: m.dept || 'BSIT',
