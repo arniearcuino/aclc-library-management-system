@@ -348,6 +348,13 @@
   <!-- Autocomplete Datalists -->
   <datalist id="catalogTitleSuggestions"></datalist>
   <datalist id="memberNameSuggestions"></datalist>
+  <datalist id="deptSuggestions">
+    <option value="BSIT"></option>
+    <option value="BSBA"></option>
+    <option value="BSED"></option>
+    <option value="BSCS"></option>
+    <option value="Faculty"></option>
+  </datalist>
 
   <!-- ==================== MODALS & SLIDE-OVER DRAWERS ==================== -->
   <!-- 1. Issue Book Modal -->
@@ -621,16 +628,11 @@
         </div>
         <div>
           <label for="newResRequester" class="block font-medium text-[#374151] mb-1">Requester</label>
-          <input id="newResRequester" list="memberNameSuggestions" type="text" required placeholder="Bautista, Mark Lester" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+          <input id="newResRequester" list="memberNameSuggestions" type="text" required placeholder="Enter any requester name" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
         </div>
         <div>
           <label for="newResDept" class="block font-medium text-[#374151] mb-1">Department</label>
-          <select id="newResDept" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 bg-white focus:outline-none focus:border-[#14532D]">
-            <option>BSIT</option>
-            <option>BSBA</option>
-            <option>BSED</option>
-            <option>Faculty</option>
-          </select>
+          <input id="newResDept" list="deptSuggestions" type="text" required value="BSIT" placeholder="BSIT, BSBA, or custom department" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
         </div>
         <div class="pt-2 flex justify-end gap-2.5">
           <button type="button" data-close-modal="addReservationModal" class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#DCE4DF] text-[#374151] font-medium hover:bg-[#F5F7F5]">Cancel</button>
