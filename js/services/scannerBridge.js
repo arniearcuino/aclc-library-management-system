@@ -65,11 +65,29 @@
     return false;
   }
 
+  function getAuthToken() {
+    const db = root.ACLCLibrary && root.ACLCLibrary.db;
+    if (db && typeof db.getAuthToken === 'function') return db.getAuthToken() || '';
+    try {
+      return sessionStorage.getItem('aclc_library_auth_token') || localStorage.getItem('aclc_library_auth_token') || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function disconnect() {
+    if (eventSource) {
+      try { eventSource.close(); } catch (_) {}
+      eventSource = null;
+    }
+  }
+
   function connect({ onScan, onStatus } = {}) {
     onScanCallback = onScan;
     onStatusCallback = onStatus;
+    disconnect();
 
-    if (typeof BroadcastChannel !== 'undefined') {
+    if (!channel && typeof BroadcastChannel !== 'undefined') {
       try {
         channel = new BroadcastChannel(CHANNEL_NAME);
         channel.onmessage = (e) => handleIncoming(e.data, false);
@@ -78,7 +96,8 @@
       }
     }
 
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !window.__aclcScannerStorageBound) {
+      window.__aclcScannerStorageBound = true;
       window.addEventListener('storage', (e) => {
         if (e.key === STORAGE_EVENT_KEY && e.newValue) {
           try {
@@ -93,7 +112,9 @@
     const base = getBridgeBase();
     if (base && isBackendBridgeAvailable() && typeof EventSource !== 'undefined') {
       try {
-        eventSource = new EventSource(`${base}/api/scan/stream?since=${lastSeq}`);
+        const tok = getAuthToken();
+        const tokParam = tok ? `&token=${encodeURIComponent(tok)}` : '';
+        eventSource = new EventSource(`${base}/api/scan/stream?since=${lastSeq}${tokParam}`);
         eventSource.addEventListener('open', () => emitStatus('Connected'));
         eventSource.addEventListener('scan', (e) => {
           try {
@@ -118,9 +139,12 @@
     const base = getBridgeBase();
     if (base && isBackendBridgeAvailable() && typeof fetch === 'function') {
       try {
+        const tok = getAuthToken();
+        const headers = { 'Content-Type': 'application/json' };
+        if (tok) headers.Authorization = `Bearer ${tok}`;
         const res = await fetch(`${base}/api/scan/push`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ code: clean, target, source: 'desktop-sim' }),
         });
         if (res.ok) {
@@ -140,6 +164,7 @@
 
   const bridge = {
     connect,
+    disconnect,
     simulateScan,
     getScannerPageUrl,
     getBridgeBase,

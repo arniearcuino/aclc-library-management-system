@@ -279,6 +279,10 @@ def create_handler(
             auth_hdr = self.headers.get("Authorization") or ""
             if auth_hdr.lower().startswith("bearer "):
                 return auth_hdr[7:].strip()
+            qs = parse_qs(urlparse(self.path).query)
+            q_tok = (qs.get("token") or [""])[0].strip()
+            if q_tok:
+                return q_tok
             cookie_hdr = self.headers.get("Cookie") or ""
             for part in cookie_hdr.split(";"):
                 part = part.strip()
@@ -458,6 +462,12 @@ def create_handler(
                 if not self._require_auth():
                     return
                 return self._send_json({"ok": True, "books": db.list_books() if db else []})
+
+            if path == "/api/state/sync":
+                if not self._require_auth():
+                    return
+                snap = db.get_sync_snapshot() if db else {"books": [], "members": [], "loans": []}
+                return self._send_json({"ok": True, **snap})
 
             if path == "/api/members/clearance":
                 if not self._require_auth():

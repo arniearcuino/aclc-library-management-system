@@ -220,6 +220,28 @@ class LibraryDB:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    def get_sync_snapshot(self) -> Dict[str, Any]:
+        with self._lock:
+            books = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT id, title, author, isbn, category, copies, available, cover_index, cover_url FROM books ORDER BY id DESC"
+                ).fetchall()
+            ]
+            members = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT id, student_id, name, dept, status FROM members ORDER BY id DESC"
+                ).fetchall()
+            ]
+            loans = [
+                dict(r)
+                for r in self._conn.execute(
+                    "SELECT id, book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status, cover_index FROM loans WHERE returned_at IS NULL ORDER BY id DESC"
+                ).fetchall()
+            ]
+            return {"books": books, "members": members, "loans": loans}
+
     def lookup_barcode(self, code: str, fine_rate: float = 10.0) -> Dict[str, Any]:
         clean = str(code or "").strip()
         norm = self._norm_code(clean)

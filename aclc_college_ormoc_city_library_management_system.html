@@ -159,9 +159,9 @@
             </div>
           </div>
 
-          <!-- Right Utility Controls (hit areas only) -->
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button id="openScannerBridgeBtn" type="button" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[8px] hover:bg-white/60 text-[#0A3B1E] transition-colors" aria-label="Wireless Scanner" title="Wireless Scanner">
+          <!-- Right Utility Controls -->
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="openScannerBridgeBtn" type="button" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[10px] bg-white/95 hover:bg-white border border-[#DCE4DF] shadow-sm text-[#0A3B1E] transition-colors" aria-label="Wireless Scanner" title="Wireless Scanner">
               <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 7V5a2 2 0 0 1 2-2h2" />
                 <path d="M17 3h2a2 2 0 0 1 2 2v2" />
@@ -171,7 +171,7 @@
               </svg>
             </button>
 
-            <button id="openCalendarBtn" type="button" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[8px] hover:bg-white/60 text-[#0A3B1E] transition-colors" aria-label="Academic Calendar" title="Academic Calendar">
+            <button id="openCalendarBtn" type="button" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[10px] bg-white/95 hover:bg-white border border-[#DCE4DF] shadow-sm text-[#0A3B1E] transition-colors" aria-label="Academic Calendar" title="Academic Calendar">
               <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="4" width="18" height="18" rx="2" />
                 <line x1="16" y1="2" x2="16" y2="6" />
@@ -181,7 +181,7 @@
             </button>
 
             <div class="relative">
-              <button id="notifBtn" type="button" class="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[8px] hover:bg-white/60 text-[#0A3B1E] transition-colors" aria-label="Notifications">
+              <button id="notifBtn" type="button" class="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[10px] bg-white/95 hover:bg-white border border-[#DCE4DF] shadow-sm text-[#0A3B1E] transition-colors" aria-label="Notifications">
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                   <path d="M13.73 21a2 2 0 0 1-3.46 0" />
@@ -857,11 +857,11 @@
         <form id="authGateForm" class="mt-4 space-y-3.5 text-[13px]">
           <div>
             <label for="authGateEmail" class="block font-medium text-[#374151] mb-1">Admin Email</label>
-            <input id="authGateEmail" type="email" required placeholder="librarian@aclc.edu.ph" class="w-full h-[42px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+            <input id="authGateEmail" type="email" autocomplete="email" required placeholder="librarian@aclc.edu.ph" class="w-full h-[42px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
           </div>
           <div>
             <label for="authGatePassword" class="block font-medium text-[#374151] mb-1">Password</label>
-            <input id="authGatePassword" type="password" required class="w-full h-[42px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+            <input id="authGatePassword" type="password" autocomplete="current-password" required class="w-full h-[42px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
           </div>
           <p id="authGateError" class="hidden text-[12px] text-[#B91C1C]"></p>
           <button type="submit" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0E4623] text-white font-semibold">Sign In</button>

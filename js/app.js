@@ -425,6 +425,9 @@
           // Ignore offline logout error
         }
         if (db && db.setAuthToken) db.setAuthToken('');
+        if (root.ACLCLibrary.scannerBridge && typeof root.ACLCLibrary.scannerBridge.disconnect === 'function') {
+          root.ACLCLibrary.scannerBridge.disconnect();
+        }
         const appShellEl = document.getElementById('appShell');
         if (appShellEl) appShellEl.classList.add('hidden');
         const errEl = document.getElementById('authGateError');
@@ -1028,9 +1031,139 @@
       return 'search';
     }
 
+    async function syncFromBackend(deletedIsbn = '') {
+      if (!/^https?:$/.test(window.location.protocol)) return;
+      const cfg = root.ACLCLibrary && root.ACLCLibrary.config;
+      const hasBridge = Boolean(cfg && cfg.scannerBridgeUrl) || /(?:^|;\s*)aclc_bridge=1(?:;|$)/.test(document.cookie || '');
+      if (!hasBridge) return;
+      try {
+        const token = db && db.getAuthToken ? db.getAuthToken() : '';
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const res = await fetch('/api/state/sync', { headers });
+        if (!res.ok) return;
+        const snap = await res.json();
+        if (!snap || !snap.ok) return;
+
+        const cur = state.get();
+        let copiesDelta = 0;
+        let availDelta = 0;
+        if (deletedIsbn) {
+          const normDel = deletedIsbn.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+          cur.catalogTitles = cur.catalogTitles.filter((b) => {
+            const match = String(b.isbn || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase() === normDel;
+            if (match) {
+              copiesDelta -= Number(b.copies || 0);
+              availDelta -= Number(b.available || 0);
+            }
+            return !match;
+          });
+        }
+
+        const existingByIsbn = new Map(
+          cur.catalogTitles.map((b) => [String(b.isbn || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(), b])
+        );
+        (snap.books || []).forEach((b) => {
+          const key = String(b.isbn || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+          const prev = existingByIsbn.get(key);
+          if (prev) {
+            const nextCopies = Number(b.copies || prev.copies || 1);
+            const nextAvail = Number(b.available ?? prev.available ?? 1);
+            copiesDelta += nextCopies - Number(prev.copies || 0);
+            availDelta += nextAvail - Number(prev.available || 0);
+            prev.title = b.title;
+            prev.author = b.author || prev.author;
+            prev.copies = nextCopies;
+            prev.available = nextAvail;
+            if (b.cover_url) prev.coverUrl = b.cover_url;
+          } else {
+            const nextCopies = Number(b.copies || 1);
+            const nextAvail = Number(b.available ?? 1);
+            copiesDelta += nextCopies;
+            availDelta += nextAvail;
+            cur.catalogTitles.unshift({
+              id: cur.nextBookId++,
+              title: b.title,
+              author: b.author || '',
+              isbn: b.isbn,
+              category: b.category || 'General',
+              copies: nextCopies,
+              available: nextAvail,
+              coverIndex: Number(b.cover_index || 1),
+              coverUrl: b.cover_url || '',
+            });
+          }
+        });
+
+        const existingMembers = new Set(
+          cur.memberList.map((m) => (m.studentId || m.name || '').toLowerCase())
+        );
+        (snap.members || []).forEach((m) => {
+          const key = (m.student_id || m.name || '').toLowerCase();
+          if (key && !existingMembers.has(key)) {
+            existingMembers.add(key);
+            cur.memberList.unshift({
+              id: cur.nextMemberId++,
+              studentId: m.student_id || '',
+              name: m.name,
+              dept: m.dept || 'BSIT',
+              activeLoans: 0,
+              status: m.status || 'Active',
+            });
+          }
+        });
+
+        if (Array.isArray(snap.loans)) {
+          const serverLoans = snap.loans.map((l, idx) => {
+            const matchedBook = cur.catalogTitles.find((b) => b.title.toLowerCase() === String(l.book_title || '').toLowerCase());
+            return {
+              id: Number(l.id || idx + 1),
+              receiptNo: `OR-SCAN-${l.id || idx + 1}`,
+              title: l.book_title,
+              borrower: l.borrower_name,
+              borrowed: l.borrowed_date,
+              due: l.due_date,
+              status: l.status || 'Borrowed',
+              coverIndex: matchedBook ? matchedBook.coverIndex : Number(l.cover_index || 1),
+              coverUrl: matchedBook ? (matchedBook.coverUrl || '') : '',
+            };
+          });
+          // Merge server active loans with any local-only loans
+          const serverKeys = new Set(serverLoans.map((l) => `${l.title.toLowerCase()}::${l.borrower.toLowerCase()}`));
+          const localOnly = cur.borrowedBooks.filter(
+            (l) => !String(l.receiptNo || '').startsWith('OR-SCAN-') && !serverKeys.has(`${l.title.toLowerCase()}::${l.borrower.toLowerCase()}`)
+          );
+          cur.borrowedBooks = [...serverLoans, ...localOnly];
+        }
+
+        cur.kpis.totalBooks = Math.max(0, Number(cur.kpis.totalBooks || 0) + copiesDelta);
+        cur.kpis.availableCount = Math.max(0, Number(cur.kpis.availableCount || 0) + availDelta);
+        cur.kpis.registeredMembers = cur.memberList.length;
+        cur.kpis.booksBorrowedCount = cur.borrowedBooks.length;
+        cur.kpis.overdueCount = cur.borrowedBooks.filter((l) => l.status === 'Overdue').length;
+
+        state.commit();
+        ui.syncKpis();
+        renderActivePanel();
+        panels.dashboard.render();
+        refreshDatalists();
+      } catch (_) {}
+    }
+
     function routeIncomingScan(ev) {
       const code = String(ev.code || '').trim();
       if (!code) return;
+
+      if (ev.target === 'syncAddBook' || ev.target === 'syncBorrow' || ev.target === 'syncReturn' || ev.target === 'syncDeleteBook') {
+        syncFromBackend(ev.target === 'syncDeleteBook' ? code : '');
+        const msgMap = {
+          syncAddBook: `Synced new book (${code})`,
+          syncBorrow: 'Synced borrowed book from scanner',
+          syncReturn: 'Synced returned book from scanner',
+          syncDeleteBook: `Removed barcode (${code})`,
+        };
+        ui.showToast(msgMap[ev.target] || 'Synced from scanner');
+        return;
+      }
 
       const lastEl = document.getElementById('scannerLastReceived');
       if (lastEl) lastEl.textContent = `Last scan: ${code} (${ev.source || 'scanner'})`;
@@ -1137,14 +1270,22 @@
       ui.showToast(`Filtered by scan: ${code}`);
     }
 
-    if (root.ACLCLibrary.scannerBridge) {
-      root.ACLCLibrary.scannerBridge.connect({
-        onScan: routeIncomingScan,
-        onStatus: (statusText) => {
-          const badge = document.getElementById('scannerBridgeStatus');
-          if (badge) badge.textContent = statusText;
-        },
-      });
+    function connectScannerAndSync() {
+      if (root.ACLCLibrary.scannerBridge) {
+        root.ACLCLibrary.scannerBridge.connect({
+          onScan: routeIncomingScan,
+          onStatus: (statusText) => {
+            const badge = document.getElementById('scannerBridgeStatus');
+            if (badge) badge.textContent = statusText;
+          },
+        });
+      }
+      syncFromBackend();
+    }
+
+    const needsAuth = Boolean(db && db.isAuthRequired && db.isAuthRequired() && !db.getAuthToken());
+    if (!needsAuth) {
+      connectScannerAndSync();
     }
 
     const openScannerBtn = document.getElementById('openScannerBridgeBtn');
@@ -1384,6 +1525,7 @@
           ui.syncKpis();
           renderActivePanel();
           panels.dashboard.render();
+          connectScannerAndSync();
           ui.showToast('Signed in');
         } catch (_) {
           if (errEl) {

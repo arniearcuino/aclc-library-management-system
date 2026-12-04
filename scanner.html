@@ -50,11 +50,11 @@
       <form id="scannerAuthForm" class="space-y-3.5 text-[13px]">
         <div>
           <label for="scannerAuthEmail" class="block font-medium text-[#374151] mb-1">Admin Email</label>
-          <input id="scannerAuthEmail" type="email" required placeholder="librarian@aclc.edu.ph" class="w-full h-[44px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+          <input id="scannerAuthEmail" type="email" autocomplete="email" required placeholder="librarian@aclc.edu.ph" class="w-full h-[44px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
         </div>
         <div>
           <label for="scannerAuthPassword" class="block font-medium text-[#374151] mb-1">Password</label>
-          <input id="scannerAuthPassword" type="password" required class="w-full h-[44px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+          <input id="scannerAuthPassword" type="password" autocomplete="current-password" required class="w-full h-[44px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
         </div>
         <p id="scannerAuthError" class="hidden text-[12px] text-[#B91C1C]"></p>
         <button type="submit" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0E4623] text-white text-[14px] font-semibold">
@@ -428,6 +428,10 @@
       function openSkyIdPanel(book) {
         mode = 'id';
         activeBorrowCode = book.isbn || '';
+        document.getElementById('scannerHeader').classList.remove('bg-[#0A3B1E]');
+        document.getElementById('scannerHeader').classList.add('bg-[#0284C7]');
+        document.body.classList.remove('bg-[#F5F7F5]');
+        document.body.classList.add('bg-[#E0F2FE]');
         document.getElementById('skyBookSubtitle').textContent = `${book.title} (${book.isbn})`;
         document.getElementById('skyIdInput').value = '';
         document.getElementById('skyParsedPreview').classList.add('hidden');
@@ -441,6 +445,10 @@
       function closeSkyIdPanel() {
         mode = 'book';
         activeBorrowCode = '';
+        document.getElementById('scannerHeader').classList.remove('bg-[#0284C7]');
+        document.getElementById('scannerHeader').classList.add('bg-[#0A3B1E]');
+        document.body.classList.remove('bg-[#E0F2FE]');
+        document.body.classList.add('bg-[#F5F7F5]');
         const panel = document.getElementById('skyIdPanel');
         panel.classList.remove('is-open');
         panel.setAttribute('aria-hidden', 'true');
@@ -503,9 +511,6 @@
           await previewAndCheckId(code);
           return;
         }
-
-        // Also notify desktop listener
-        if (channel) { try { channel.postMessage({ code, target: 'auto', source: 'phone', localId: now }); } catch (_) {} }
 
         try {
           const res = await fetch(`/api/scan/lookup?code=${encodeURIComponent(code)}`, { headers: authHeaders() });

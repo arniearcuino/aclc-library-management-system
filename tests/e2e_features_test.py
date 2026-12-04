@@ -10,7 +10,9 @@ Runs against the live Python server (python/server.py) to verify:
 
 import os
 import sys
+import tempfile
 import threading
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -22,6 +24,9 @@ from python.server import create_server
 
 
 def run_tests():
+    tmp_dir = tempfile.TemporaryDirectory()
+    prev_db_path = os.environ.get("DB_PATH")
+    os.environ["DB_PATH"] = str(Path(tmp_dir.name) / "e2e_features.db")
     srv = create_server(host="127.0.0.1", port=0)
     port = srv.server_address[1]
     t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -167,6 +172,7 @@ def run_tests():
             phone_page.fill("#regBookTitle", "Smart Scan Test Book")
             phone_page.click("#registerScannedBookForm button[type='submit']")
             expect(phone_page.locator("#savedBarcodesCount")).to_have_text("1")
+            expect(page.locator("#kpiTotalBooks")).to_have_text("12,848")
 
             # Step B: Second scan (known & available) -> Swipes in Sky Blue ID panel from right -> Borrow
             phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
@@ -179,6 +185,7 @@ def run_tests():
             expect(phone_page.locator("#skyIdPanel")).not_to_have_class(
                 "swipe-panel fixed inset-0 z-40 bg-[#F0F9FF] flex flex-col overflow-y-auto is-open"
             )
+            expect(page.locator("#borrowedTableBody")).to_contain_text("Smart Scan Test Book")
 
             # Step C: Third scan (currently borrowed) -> Return & Clearance panel -> Return
             phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
@@ -255,11 +262,20 @@ def run_tests():
                 os.environ.pop("ADMIN_PASSWORD", None)
                 auth_srv.shutdown()
                 auth_srv.server_close()
+                if getattr(auth_srv, "db", None):
+                    auth_srv.db.close()
 
             browser.close()
     finally:
         srv.shutdown()
         srv.server_close()
+        if getattr(srv, "db", None):
+            srv.db.close()
+        if prev_db_path is None:
+            os.environ.pop("DB_PATH", None)
+        else:
+            os.environ["DB_PATH"] = prev_db_path
+        tmp_dir.cleanup()
 
     if errors:
         print("CONSOLE/PAGE ERRORS:", errors)

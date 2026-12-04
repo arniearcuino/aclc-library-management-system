@@ -223,9 +223,13 @@
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
       try {
+        const token =
+          (root.ACLCLibrary && root.ACLCLibrary.db && root.ACLCLibrary.db.getAuthToken && root.ACLCLibrary.db.getAuthToken()) || '';
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch(`${base}/api/parse-id`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(imageBase64 ? { image_base64: imageBase64 } : { text }),
           signal: controller ? controller.signal : undefined,
         });
