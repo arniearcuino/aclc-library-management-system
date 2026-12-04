@@ -35,7 +35,12 @@
   function getAuthToken() {
     try {
       if (typeof sessionStorage !== 'undefined') {
-        return sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
+        const sTok = sessionStorage.getItem(AUTH_TOKEN_KEY);
+        if (sTok) return sTok;
+      }
+      if (typeof localStorage !== 'undefined') {
+        const lTok = localStorage.getItem(AUTH_TOKEN_KEY);
+        if (lTok) return lTok;
       }
     } catch (_) {
       // Fallback to memory
@@ -50,6 +55,10 @@
       if (typeof sessionStorage !== 'undefined') {
         if (clean) sessionStorage.setItem(AUTH_TOKEN_KEY, clean);
         else sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      }
+      if (typeof localStorage !== 'undefined') {
+        if (clean) localStorage.setItem(AUTH_TOKEN_KEY, clean);
+        else localStorage.removeItem(AUTH_TOKEN_KEY);
       }
     } catch (_) {
       // Ignore

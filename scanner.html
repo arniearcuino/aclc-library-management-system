@@ -270,12 +270,21 @@
       const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('aclc_library_scanner') : null;
 
       function getToken() {
-        try { return sessionStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch (_) { return ''; }
+        try {
+          return sessionStorage.getItem(AUTH_TOKEN_KEY) || localStorage.getItem(AUTH_TOKEN_KEY) || '';
+        } catch (_) {
+          return '';
+        }
       }
       function setToken(t) {
         try {
-          if (t) sessionStorage.setItem(AUTH_TOKEN_KEY, t);
-          else sessionStorage.removeItem(AUTH_TOKEN_KEY);
+          if (t) {
+            sessionStorage.setItem(AUTH_TOKEN_KEY, t);
+            localStorage.setItem(AUTH_TOKEN_KEY, t);
+          } else {
+            sessionStorage.removeItem(AUTH_TOKEN_KEY);
+            localStorage.removeItem(AUTH_TOKEN_KEY);
+          }
         } catch (_) {}
       }
       function authHeaders() {
@@ -643,6 +652,7 @@
         try {
           const res = await fetch('/api/auth/me', { headers: authHeaders() });
           if (res.status === 401) {
+            setToken('');
             document.getElementById('scannerAuthGate').classList.remove('hidden');
             document.getElementById('scannerWorkspace').classList.add('hidden');
             if (logoutBtn) logoutBtn.classList.add('hidden');
