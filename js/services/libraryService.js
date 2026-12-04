@@ -334,6 +334,30 @@
       return { ok: false, error: `Member "${memberMatch.name}" is inactive.` };
     }
 
+    // Reservation queue priority guard: if copies are held for earlier reservers, block non-matching borrowers
+    const bookReservations = (s.reservations || []).filter(
+      (r) => String(r.title || '').trim().toLowerCase() === catalogMatch.title.trim().toLowerCase()
+    );
+    if (bookReservations.length > 0 && catalogMatch.available <= bookReservations.length) {
+      // Earliest reservation is at the end of the array (since addReservation uses unshift)
+      const queueOrder = bookReservations.slice().reverse();
+      const allowedHolders = queueOrder.slice(0, Math.max(1, catalogMatch.available));
+      const matchesHolder = allowedHolders.some((r) => {
+        const reqLower = String(r.requester || '').trim().toLowerCase();
+        return (
+          reqLower === memberMatch.name.trim().toLowerCase() ||
+          (memberMatch.studentId && reqLower === String(memberMatch.studentId).trim().toLowerCase())
+        );
+      });
+      if (!matchesHolder) {
+        const firstReserver = allowedHolders[0];
+        return {
+          ok: false,
+          error: `Please reserve "${catalogMatch.title}" first — ${firstReserver.requester} is earlier than you.`,
+        };
+      }
+    }
+
     syncSequenceCounters(s);
     const receiptSeq = s.nextReceiptSeq;
     s.nextReceiptSeq = receiptSeq + 1;

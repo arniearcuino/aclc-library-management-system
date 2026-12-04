@@ -1779,6 +1779,55 @@
     }
 
     // G. Full-Screen Auth Gate (when AUTH_REQUIRED=true)
+    function formatNameFromEmail(email) {
+      const clean = String(email || '').trim();
+      if (!clean) return 'Librarian Admin';
+      const local = clean.split('@')[0] || clean;
+      const words = local
+        .replace(/[._-]+/g, ' ')
+        .replace(/\d+$/g, '')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (words.length === 0) return local;
+      return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+    }
+
+    function extractEmailFromJwt(token) {
+      const parts = String(token || '').split('.');
+      if (parts.length !== 3) return '';
+      try {
+        const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(atob(b64));
+        return String(payload.email || '').trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function applyProfileFromEmail(email) {
+      if (!email) return;
+      const displayName = formatNameFromEmail(email);
+      const nameLabel = document.getElementById('profileNameLabel');
+      if (nameLabel) nameLabel.textContent = displayName;
+      const dropName = document.getElementById('profileDropdownName');
+      if (dropName) dropName.textContent = displayName;
+      const roleEl = document.getElementById('profileDropdownRole');
+      if (roleEl) roleEl.textContent = email;
+      const avatarImg = document.getElementById('profileAvatarImg');
+      if (avatarImg) {
+        let hash = 0;
+        for (let i = 0; i < email.length; i += 1) hash = (hash * 31 + email.charCodeAt(i)) >>> 0;
+        avatarImg.src = `./assets/avatars/avatar-${(hash % 5) + 1}.png`;
+        avatarImg.alt = displayName;
+      }
+    }
+
+    const existingToken = db && db.getAuthToken ? db.getAuthToken() : '';
+    if (existingToken) {
+      applyProfileFromEmail(extractEmailFromJwt(existingToken));
+    }
+
     const appShell = document.getElementById('appShell');
     if (db && db.isAuthRequired && db.isAuthRequired() && !db.getAuthToken()) {
       if (appShell) appShell.classList.add('hidden');
@@ -1819,16 +1868,7 @@
             return;
           }
           if (db && token) db.setAuthToken(token);
-          const pickAvatar = (em) => {
-            const str = String(em || 'librarian');
-            let hash = 0;
-            for (let i = 0; i < str.length; i += 1) hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
-            return `./assets/avatars/avatar-${(hash % 5) + 1}.png`;
-          };
-          const avatarImg = document.getElementById('profileAvatarImg');
-          if (avatarImg && email) avatarImg.src = pickAvatar(email);
-          const roleEl = document.getElementById('profileDropdownRole');
-          if (roleEl && email) roleEl.textContent = email;
+          applyProfileFromEmail(email || extractEmailFromJwt(token));
           if (appShell) appShell.classList.remove('hidden');
           ui.closeModal('authGateModal');
           ui.syncKpis();

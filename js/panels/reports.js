@@ -97,17 +97,21 @@
     const areaPath = document.getElementById('circAreaPath');
     if (!linePath || !areaPath) return;
 
-    linePath.setAttribute('d', lineD);
-    areaPath.setAttribute('d', areaD);
-    animate.animateLineDraw(linePath);
+    const hasBorrowed = data.some((d) => d.borrowed > 0);
+    const hasReturned = data.some((d) => d.returned > 0);
+    const hasOverdue = data.some((d) => d.overdue > 0);
+
+    linePath.setAttribute('d', hasBorrowed ? lineD : '');
+    areaPath.setAttribute('d', hasBorrowed ? areaD : '');
+    if (hasBorrowed) animate.animateLineDraw(linePath);
 
     if (returnedPath) {
-      returnedPath.setAttribute('d', toLineD(returnedPts));
-      animate.animateLineDraw(returnedPath);
+      returnedPath.setAttribute('d', hasReturned ? toLineD(returnedPts) : '');
+      if (hasReturned) animate.animateLineDraw(returnedPath);
     }
     if (overduePath) {
-      overduePath.setAttribute('d', toLineD(overduePts));
-      animate.animateLineDraw(overduePath);
+      overduePath.setAttribute('d', hasOverdue ? toLineD(overduePts) : '');
+      if (hasOverdue) animate.animateLineDraw(overduePath);
     }
 
     const pointsGroup = document.getElementById('circPointsGroup');
@@ -119,9 +123,9 @@
     labelsGroup.innerHTML = '';
 
     const seriesSpecs = [
-      { pts: borrowedPts, color: '#14532D' },
-      { pts: returnedPts, color: '#0284C7' },
-      { pts: overduePts, color: '#DC2626' },
+      ...(hasBorrowed ? [{ pts: borrowedPts, color: '#14532D' }] : []),
+      ...(hasReturned ? [{ pts: returnedPts, color: '#0284C7' }] : []),
+      ...(hasOverdue ? [{ pts: overduePts, color: '#DC2626' }] : []),
     ];
 
     data.forEach((row, i) => {
