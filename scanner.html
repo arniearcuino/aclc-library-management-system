@@ -728,6 +728,13 @@
       async function handleScannedCode(rawCode, fromCamera = false) {
         const code = String(rawCode || '').trim();
         if (!code) return;
+        if (fromCamera && mode !== 'id') {
+          const panelOpen = ['newBookPanel', 'returnClearancePanel', 'mixedActionPanel'].some((id) => {
+            const el = document.getElementById(id);
+            return el && !el.classList.contains('hidden');
+          });
+          if (panelOpen) return;
+        }
         const now = Date.now();
         if (fromCamera && code === lastScannedCode && now - lastScannedAt < 2200) return;
         lastScannedCode = code;
@@ -806,9 +813,12 @@
             document.getElementById('regBookTitle').value = '';
             document.getElementById('regBookAuthor').value = '';
             pendingCoverUrl = '';
+            const thumb = document.getElementById('newBookCoverThumb');
+            if (thumb) { thumb.src = ''; thumb.classList.add('hidden'); }
             document.getElementById('scannerCoverStatus').textContent = 'No cover photo';
-            openCoverCapturePanel(code);
-            showToast('New barcode — capture 9:16 book cover');
+            document.getElementById('newBookPanel').classList.remove('hidden');
+            document.getElementById('regBookTitle').focus();
+            showToast('New barcode — register book details');
           } else if (data.status === 'available') {
             openSkyIdPanel(data.book);
           } else if (data.status === 'mixed') {

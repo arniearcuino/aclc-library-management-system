@@ -164,13 +164,9 @@ def run_tests():
                 });
             }""")
 
-            # Step A: First scan (unknown barcode) -> Swipes in 9:16 Cover Capture panel -> Skip/Proceed -> New Book registration
+            # Step A: First scan (unknown barcode) -> Opens New Book registration directly (no auto cover capture redirect)
             phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
             phone_page.click("#manualScanForm button[type='submit']")
-            expect(phone_page.locator("#coverCapturePanel")).to_have_class(
-                "swipe-panel fixed inset-0 z-40 bg-[#F5F7F5] flex flex-col overflow-y-auto is-open"
-            )
-            phone_page.click("#skipCoverCaptureBtn")
             expect(phone_page.locator("#newBookPanel")).to_be_visible()
             phone_page.fill("#regBookTitle", "Smart Scan Test Book")
             phone_page.click("#registerScannedBookForm button[type='submit']")
