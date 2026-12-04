@@ -398,12 +398,32 @@
     if (logoutBtn) {
       logoutBtn.addEventListener('click', async () => {
         profileDropdown.classList.add('hidden');
+        const cfg = root.ACLCLibrary && root.ACLCLibrary.config;
+        const token = db && db.getAuthToken ? db.getAuthToken() : '';
+        if (cfg && typeof cfg.hasSupabaseAuth === 'function' && cfg.hasSupabaseAuth() && token) {
+          try {
+            await fetch(`${cfg.supabaseUrl.replace(/\/$/, '')}/auth/v1/logout`, {
+              method: 'POST',
+              headers: {
+                apikey: cfg.supabaseAnonKey,
+                Authorization: `Bearer ${token}`,
+              },
+            });
+          } catch (_) {
+            // Ignore offline Supabase logout error
+          }
+        }
         try {
-          await fetch('/api/auth/logout', { method: 'POST' });
+          await fetch('/api/auth/logout', {
+            method: 'POST',
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
         } catch (_) {
           // Ignore offline logout error
         }
         if (db && db.setAuthToken) db.setAuthToken('');
+        const appShellEl = document.getElementById('appShell');
+        if (appShellEl) appShellEl.classList.add('hidden');
         const errEl = document.getElementById('authGateError');
         if (errEl) errEl.classList.add('hidden');
         ui.openModal('authGateModal');
@@ -1302,8 +1322,10 @@
       });
     }
 
-    // G. Optional Auth Gate (when AUTH_REQUIRED=true)
+    // G. Full-Screen Auth Gate (when AUTH_REQUIRED=true)
+    const appShell = document.getElementById('appShell');
     if (db && db.isAuthRequired && db.isAuthRequired() && !db.getAuthToken()) {
+      if (appShell) appShell.classList.add('hidden');
       ui.openModal('authGateModal');
     }
     const authGateForm = document.getElementById('authGateForm');
@@ -1315,21 +1337,37 @@
         const errEl = document.getElementById('authGateError');
         if (errEl) errEl.classList.add('hidden');
         try {
-          const resp = await fetch('/api/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password }),
-          });
-          const data = await resp.json();
-          if (!resp.ok || !data.ok) {
+          const cfg = root.ACLCLibrary && root.ACLCLibrary.config;
+          const useSupabase = cfg && typeof cfg.hasSupabaseAuth === 'function' && cfg.hasSupabaseAuth();
+          const resp = useSupabase
+            ? await fetch(`${cfg.supabaseUrl.replace(/\/$/, '')}/auth/v1/token?grant_type=password`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  apikey: cfg.supabaseAnonKey,
+                },
+                body: JSON.stringify({ email, password }),
+              })
+            : await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password }),
+              });
+          const data = await resp.json().catch(() => ({}));
+          const token = useSupabase ? data.access_token : data.token;
+          if (!resp.ok || (useSupabase ? !token : !data.ok)) {
             if (errEl) {
-              errEl.textContent = data.error || 'Sign-in failed';
+              errEl.textContent = data.error_description || data.msg || data.error || 'Sign-in failed';
               errEl.classList.remove('hidden');
             }
             return;
           }
-          if (db && data.token) db.setAuthToken(data.token);
+          if (db && token) db.setAuthToken(token);
+          if (appShell) appShell.classList.remove('hidden');
           ui.closeModal('authGateModal');
+          ui.syncKpis();
+          renderActivePanel();
+          panels.dashboard.render();
           ui.showToast('Signed in');
         } catch (_) {
           if (errEl) {

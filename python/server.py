@@ -50,6 +50,8 @@ PUBLIC_ENV_ALLOWLIST = (
     "AUTH_REQUIRED",
     "SCANNER_AUTH_REQUIRED",
     "START_CLEAN_SLATE",
+    "SUPABASE_URL",
+    "SUPABASE_ANON_KEY",
 )
 
 _BAD_PCT_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
@@ -189,6 +191,62 @@ def create_handler(
     effective_lan_scan_only = lan_scan_only or _is_truthy(
         os.environ.get("LAN_SCAN_ONLY") or source_env.get("LAN_SCAN_ONLY")
     )
+    supabase_url = (public_env.get("SUPABASE_URL") or "").strip().rstrip("/")
+    supabase_anon_key = (public_env.get("SUPABASE_ANON_KEY") or "").strip()
+    use_supabase_auth = bool(supabase_url and supabase_anon_key)
+
+    supabase_cache_lock = threading.Lock()
+    supabase_token_cache: Dict[str, tuple[float, Dict[str, Any]]] = {}
+    supabase_cache_ttl = 60.0
+
+    def _evict_supabase_token(token: str) -> None:
+        if not token:
+            return
+        with supabase_cache_lock:
+            supabase_token_cache.pop(token, None)
+
+    def _verify_supabase_token(token: str) -> Optional[Dict[str, Any]]:
+        if not token or not use_supabase_auth:
+            return None
+        now = time.monotonic()
+        with supabase_cache_lock:
+            cached = supabase_token_cache.get(token)
+            if cached is not None:
+                exp, sess = cached
+                if now < exp:
+                    return sess
+                supabase_token_cache.pop(token, None)
+
+        req = urllib.request.Request(
+            f"{supabase_url}/auth/v1/user",
+            headers={
+                "apikey": supabase_anon_key,
+                "Authorization": f"Bearer {token}",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                if resp.status != 200:
+                    return None
+                user_data = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError):
+            return None
+
+        if not isinstance(user_data, dict) or not (user_data.get("id") or user_data.get("email")):
+            return None
+
+        sess = {
+            "token": token,
+            "admin": {
+                "id": user_data.get("id", ""),
+                "email": user_data.get("email", ""),
+                "role": user_data.get("role", "authenticated"),
+            },
+        }
+        with supabase_cache_lock:
+            supabase_token_cache[token] = (time.monotonic() + supabase_cache_ttl, sess)
+        return sess
 
     class LibraryRequestHandler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -219,10 +277,14 @@ def create_handler(
             return ""
 
         def _current_session(self) -> Optional[Dict[str, Any]]:
+            token = self._extract_auth_token()
+            if not token:
+                return None
+            if use_supabase_auth:
+                return _verify_supabase_token(token)
             if not db:
                 return None
-            token = self._extract_auth_token()
-            return db.get_session(token) if token else None
+            return db.get_session(token)
 
         def _require_auth(self) -> bool:
             if not auth_required:
@@ -464,16 +526,73 @@ def create_handler(
                 except (ValueError, UnicodeDecodeError):
                     return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
 
+                email = str(body.get("email", "")).strip()
+                password = str(body.get("password", ""))
+                secure_suffix = "; Secure" if https_enabled else ""
+
+                if use_supabase_auth:
+                    if not email or not password:
+                        return self._send_json({"ok": False, "error": "Email and password are required."}, status=400)
+                    req = urllib.request.Request(
+                        f"{supabase_url}/auth/v1/token?grant_type=password",
+                        data=json.dumps({"email": email, "password": password}).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "apikey": supabase_anon_key,
+                        },
+                        method="POST",
+                    )
+                    try:
+                        with urllib.request.urlopen(req, timeout=5.0) as resp:
+                            supa_data = json.loads(resp.read().decode("utf-8"))
+                    except urllib.error.HTTPError as exc:
+                        err_msg = "Invalid admin credentials."
+                        try:
+                            err_body = json.loads(exc.read().decode("utf-8"))
+                            err_msg = (
+                                err_body.get("error_description")
+                                or err_body.get("msg")
+                                or err_body.get("error")
+                                or err_msg
+                            )
+                        except (ValueError, UnicodeDecodeError):
+                            pass
+                        return self._send_json({"ok": False, "error": err_msg}, status=401)
+                    except (urllib.error.URLError, TimeoutError, ValueError):
+                        return self._send_json(
+                            {"ok": False, "error": "Supabase authentication service unavailable."},
+                            status=502,
+                        )
+
+                    access_token = str(supa_data.get("access_token") or "").strip()
+                    if not access_token:
+                        return self._send_json({"ok": False, "error": "Invalid Supabase auth response."}, status=502)
+
+                    user = supa_data.get("user") if isinstance(supa_data.get("user"), dict) else {}
+                    admin_info = {
+                        "id": user.get("id", ""),
+                        "email": user.get("email") or email,
+                        "role": user.get("role", "authenticated"),
+                    }
+                    with supabase_cache_lock:
+                        supabase_token_cache[access_token] = (
+                            time.monotonic() + supabase_cache_ttl,
+                            {"token": access_token, "admin": admin_info},
+                        )
+                    cookie_val = f"aclc_session={access_token}; Path=/; HttpOnly; SameSite=Lax{secure_suffix}"
+                    return self._send_json(
+                        {"ok": True, "token": access_token, "admin": admin_info},
+                        status=200,
+                        extra_headers={"Set-Cookie": cookie_val},
+                    )
+
                 if not db:
                     return self._send_json({"ok": False, "error": "Auth database unavailable."}, status=503)
 
-                email = str(body.get("email", "")).strip()
-                password = str(body.get("password", ""))
                 sess = db.authenticate_admin(email, password)
                 if not sess:
                     return self._send_json({"ok": False, "error": "Invalid admin credentials."}, status=401)
 
-                secure_suffix = "; Secure" if https_enabled else ""
                 cookie_val = f"aclc_session={sess['token']}; Path=/; HttpOnly; SameSite=Lax{secure_suffix}"
                 return self._send_json(
                     {"ok": True, "token": sess["token"], "admin": sess["admin"]},
@@ -482,9 +601,11 @@ def create_handler(
                 )
 
             if path == "/api/auth/logout":
-                if db:
-                    token = self._extract_auth_token()
-                    if token:
+                token = self._extract_auth_token()
+                if token:
+                    if use_supabase_auth:
+                        _evict_supabase_token(token)
+                    elif db:
                         db.delete_session(token)
                 secure_suffix = "; Secure" if https_enabled else ""
                 return self._send_json(

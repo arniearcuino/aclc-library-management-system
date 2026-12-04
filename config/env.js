@@ -32,6 +32,9 @@
     return fallback;
   }
 
+  const supabaseUrl = readStr('SUPABASE_URL', '');
+  const supabaseAnonKey = readStr('SUPABASE_ANON_KEY', '');
+
   const config = Object.freeze({
     appName: readStr('APP_NAME', 'ACLC College Ormoc City Library'),
     appEnv: readStr('APP_ENV', 'local'),
@@ -42,6 +45,11 @@
     startCleanSlate: readBool('START_CLEAN_SLATE', true),
     dbProvider: readStr('DB_PROVIDER', ''),
     dbUrl: readStr('DB_URL', ''),
+    supabaseUrl,
+    supabaseAnonKey,
+    hasSupabaseAuth() {
+      return Boolean(supabaseUrl && supabaseAnonKey);
+    },
     storageMode: readStr('STORAGE_MODE', 'local'),
     storageKey: 'aclc_ormoc_library_state_v2',
     scannerBridgeUrl: readStr('SCANNER_BRIDGE_URL', ''),

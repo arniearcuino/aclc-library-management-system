@@ -261,18 +261,30 @@
             const errEl = document.getElementById('scannerAuthError');
             errEl.classList.add('hidden');
             try {
-              const res = await fetch('/api/auth/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password }),
-              });
-              const data = await res.json();
-              if (!res.ok || !data.ok) {
-                errEl.textContent = data.error || 'Invalid credentials';
+              const cfg = window.ACLCLibrary && window.ACLCLibrary.config;
+              const useSupabase = cfg && typeof cfg.hasSupabaseAuth === 'function' && cfg.hasSupabaseAuth();
+              const res = useSupabase
+                ? await fetch(`${cfg.supabaseUrl.replace(/\/$/, '')}/auth/v1/token?grant_type=password`, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      apikey: cfg.supabaseAnonKey,
+                    },
+                    body: JSON.stringify({ email, password }),
+                  })
+                : await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password }),
+                  });
+              const data = await res.json().catch(() => ({}));
+              const token = useSupabase ? data.access_token : data.token;
+              if (!res.ok || (useSupabase ? !token : !data.ok)) {
+                errEl.textContent = data.error_description || data.msg || data.error || 'Invalid credentials';
                 errEl.classList.remove('hidden');
                 return;
               }
-              if (data.token) setToken(data.token);
+              if (token) setToken(token);
               document.getElementById('scannerAuthGate').classList.add('hidden');
               document.getElementById('scannerWorkspace').classList.remove('hidden');
               showToast('Signed in');

@@ -293,3 +293,198 @@ class TestServerEndpoints:
             srv.server_close()
             srv.db.close()
 
+    def test_supabase_auth_bearer_verification_and_login_proxy(self, tmp_path, monkeypatch):
+        import urllib.error
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from python.server import create_server
+
+        user_calls = {"count": 0}
+        revoked_tokens = set()
+
+        class MockSupabaseHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def do_GET(self):
+                if self.path == "/auth/v1/user":
+                    user_calls["count"] += 1
+                    apikey = self.headers.get("apikey")
+                    auth = self.headers.get("Authorization") or ""
+                    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+                    if apikey == "test-anon-key" and token in ("supa-valid-jwt", "supa-proxied-jwt") and token not in revoked_tokens:
+                        body = json.dumps({
+                            "id": "usr-123",
+                            "email": "librarian@aclc.edu.ph",
+                            "role": "authenticated",
+                        }).encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    body = json.dumps({"error": "invalid_jwt"}).encode("utf-8")
+                    self.send_response(401)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self):
+                if self.path.startswith("/auth/v1/token"):
+                    length = int(self.headers.get("Content-Length") or 0)
+                    payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                    apikey = self.headers.get("apikey")
+                    if (
+                        apikey == "test-anon-key"
+                        and payload.get("email") == "librarian@aclc.edu.ph"
+                        and payload.get("password") == "strong-supa-pass"
+                    ):
+                        body = json.dumps({
+                            "access_token": "supa-proxied-jwt",
+                            "token_type": "bearer",
+                            "expires_in": 3600,
+                            "user": {
+                                "id": "usr-123",
+                                "email": "librarian@aclc.edu.ph",
+                                "role": "authenticated",
+                            },
+                        }).encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    body = json.dumps({"error": "invalid_grant", "error_description": "Invalid login credentials"}).encode("utf-8")
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        supa_srv = ThreadingHTTPServer(("127.0.0.1", 0), MockSupabaseHandler)
+        supa_port = supa_srv.server_address[1]
+        supa_t = threading.Thread(target=supa_srv.serve_forever, daemon=True)
+        supa_t.start()
+
+        monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{supa_port}")
+        monkeypatch.setenv("SUPABASE_ANON_KEY", "test-anon-key")
+        monkeypatch.setenv("SCANNER_AUTH_REQUIRED", "true")
+        monkeypatch.setenv("DB_PATH", str(tmp_path / "supa_auth.db"))
+        monkeypatch.delenv("ADMIN_EMAIL", raising=False)
+        monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+
+        srv = create_server(host="127.0.0.1", port=0)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            # 1. /env.js exposes SUPABASE_URL and SUPABASE_ANON_KEY
+            with urllib.request.urlopen(f"{base}/env.js") as resp:
+                env_js = resp.read().decode("utf-8")
+                assert f"http://127.0.0.1:{supa_port}" in env_js
+                assert "test-anon-key" in env_js
+
+            # 2. Unauthenticated /api/auth/me and /api/scan/push -> 401
+            with pytest.raises(urllib.error.HTTPError) as exc_me:
+                urllib.request.urlopen(f"{base}/api/auth/me")
+            assert exc_me.value.code == 401
+
+            unauth_push = urllib.request.Request(
+                f"{base}/api/scan/push",
+                data=json.dumps({"code": "978-0-13-235088-4"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with pytest.raises(urllib.error.HTTPError) as exc_push:
+                urllib.request.urlopen(unauth_push)
+            assert exc_push.value.code == 401
+
+            # 3. Invalid Bearer token -> 401
+            bad_me = urllib.request.Request(
+                f"{base}/api/auth/me",
+                headers={"Authorization": "Bearer invalid-jwt"},
+            )
+            with pytest.raises(urllib.error.HTTPError) as exc_bad:
+                urllib.request.urlopen(bad_me)
+            assert exc_bad.value.code == 401
+
+            # 4. Valid Supabase Bearer token on /api/auth/me -> 200
+            good_me = urllib.request.Request(
+                f"{base}/api/auth/me",
+                headers={"Authorization": "Bearer supa-valid-jwt"},
+            )
+            with urllib.request.urlopen(good_me) as resp:
+                me_data = json.loads(resp.read().decode("utf-8"))
+            assert me_data["ok"] is True
+            assert me_data["authenticated"] is True
+            assert me_data["admin"]["email"] == "librarian@aclc.edu.ph"
+            calls_after_me = user_calls["count"]
+
+            # 5. Valid Supabase Bearer token on /api/scan/push -> 200 + cached (no extra /auth/v1/user call)
+            good_push = urllib.request.Request(
+                f"{base}/api/scan/push",
+                data=json.dumps({"code": "978-0-13-235088-4", "target": "addBook"}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Authorization": "Bearer supa-valid-jwt"},
+                method="POST",
+            )
+            with urllib.request.urlopen(good_push) as resp:
+                push_data = json.loads(resp.read().decode("utf-8"))
+            assert push_data["ok"] is True
+            assert push_data["event"]["code"] == "978-0-13-235088-4"
+            assert user_calls["count"] == calls_after_me
+
+            # 6. /api/auth/login proxies to Supabase /auth/v1/token
+            bad_login = urllib.request.Request(
+                f"{base}/api/auth/login",
+                data=json.dumps({"email": "librarian@aclc.edu.ph", "password": "wrong"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with pytest.raises(urllib.error.HTTPError) as exc_login:
+                urllib.request.urlopen(bad_login)
+            assert exc_login.value.code == 401
+
+            good_login = urllib.request.Request(
+                f"{base}/api/auth/login",
+                data=json.dumps({"email": "librarian@aclc.edu.ph", "password": "strong-supa-pass"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(good_login) as resp:
+                login_data = json.loads(resp.read().decode("utf-8"))
+                cookie_hdr = resp.headers.get("Set-Cookie") or ""
+            assert login_data["ok"] is True
+            assert login_data["token"] == "supa-proxied-jwt"
+            assert login_data["admin"]["email"] == "librarian@aclc.edu.ph"
+            assert "aclc_session=supa-proxied-jwt" in cookie_hdr
+
+            # 7. /api/auth/logout evicts token cache
+            revoked_tokens.add("supa-valid-jwt")
+            logout_req = urllib.request.Request(
+                f"{base}/api/auth/logout",
+                headers={"Authorization": "Bearer supa-valid-jwt"},
+                method="POST",
+            )
+            with urllib.request.urlopen(logout_req) as resp:
+                assert json.loads(resp.read().decode("utf-8"))["ok"] is True
+
+            with pytest.raises(urllib.error.HTTPError) as exc_after_logout:
+                urllib.request.urlopen(good_me)
+            assert exc_after_logout.value.code == 401
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            srv.db.close()
+            supa_srv.shutdown()
+            supa_srv.server_close()
+
+
