@@ -2,3 +2,5 @@
 config/env.local.js
 node_modules/
 .DS_Store
+db/*.db
+.certs/

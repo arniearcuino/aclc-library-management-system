@@ -22,15 +22,28 @@
     return Number.isFinite(parsed) ? parsed : fallback;
   }
 
+  function readBool(key, fallback = false) {
+    const raw = runtimeEnv[key];
+    if (raw === undefined || raw === null || raw === '') return fallback;
+    if (typeof raw === 'boolean') return raw;
+    const normalized = String(raw).trim().toLowerCase();
+    if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+    if (['false', '0', 'no', 'off'].includes(normalized)) return false;
+    return fallback;
+  }
+
   const config = Object.freeze({
     appName: readStr('APP_NAME', 'ACLC College Ormoc City Library'),
     appEnv: readStr('APP_ENV', 'local'),
     apiBaseUrl: readStr('API_BASE_URL', ''),
     apiKey: readStr('API_KEY', ''),
+    apiTimeoutMs: readNum('API_TIMEOUT_MS', 8000),
+    authRequired: readBool('AUTH_REQUIRED', false),
+    startCleanSlate: readBool('START_CLEAN_SLATE', true),
     dbProvider: readStr('DB_PROVIDER', ''),
     dbUrl: readStr('DB_URL', ''),
     storageMode: readStr('STORAGE_MODE', 'local'),
-    storageKey: 'aclc_ormoc_library_state_v1',
+    storageKey: 'aclc_ormoc_library_state_v2',
     scannerBridgeUrl: readStr('SCANNER_BRIDGE_URL', ''),
     pythonApiUrl: readStr('PYTHON_API_URL', ''),
     openLibraryApiUrl: readStr('OPEN_LIBRARY_API_URL', 'https://openlibrary.org/api/books'),

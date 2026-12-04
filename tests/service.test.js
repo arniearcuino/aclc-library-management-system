@@ -10,7 +10,10 @@ require(path.resolve(__dirname, '../db/client.js'));
 require(path.resolve(__dirname, '../js/core/state.js'));
 require(path.resolve(__dirname, '../js/core/ui.js'));
 const service = require(path.resolve(__dirname, '../js/services/libraryService.js'));
+const excel = require(path.resolve(__dirname, '../js/services/excelService.js'));
+const documents = require(path.resolve(__dirname, '../js/services/documents.js'));
 const stateApi = globalThis.ACLCLibrary.state;
+const dbApi = globalThis.ACLCLibrary.db;
 
 test.beforeEach(() => {
   stateApi.reset();
@@ -214,4 +217,137 @@ test('Smart ID Parser JS fallback: Philippine multi-word surnames & departments'
   assert.equal(suffixParsed.full_name, 'San Juan, Jose P. Jr.');
   assert.equal(suffixParsed.department, 'BSBA');
 });
+
+test('Clean slate wipe and default config flag', () => {
+  const cfg = globalThis.ACLCLibrary.config;
+  assert.equal(cfg.startCleanSlate, true);
+  const wiped = stateApi.wipeClean();
+  assert.equal(wiped.kpis.totalBooks, 0);
+  assert.equal(wiped.catalogTitles.length, 0);
+  assert.equal(wiped.memberList.length, 0);
+  assert.equal(wiped.borrowedBooks.length, 0);
+  assert.equal(wiped.academicCalendar.length, 5);
+});
+
+test('Excel round-trip: sparse ss:Index cells, Calendar sheet deduplication, sequence counters, and Revert Import', () => {
+  const xml = excel.exportWorkbookXml();
+  assert.match(xml, /<Worksheet ss:Name="Books">/);
+  assert.match(xml, /<Worksheet ss:Name="Calendar">/);
+  assert.match(xml, /Start of Enrollment/);
+
+  // Re-importing exported workbook yields 0 new and skips all as duplicates
+  const dupPreview = excel.previewImport(xml);
+  assert.equal(dupPreview.ok, true);
+  assert.equal(dupPreview.totalNew, 0);
+  assert.ok(dupPreview.totalDuplicates >= 15);
+  assert.equal(dupPreview.summary.calendar.newCount, 0);
+  assert.equal(dupPreview.summary.calendar.duplicateCount, 5);
+
+  // Sparse ss:Index XML import with new Book, Member (high ID 2025-0950), Loan, and Calendar event
+  const sparseXml = `<?xml version="1.0"?>
+  <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+    <Worksheet ss:Name="Books"><Table>
+      <Row><Cell><Data ss:Type="String">Title</Data></Cell><Cell><Data ss:Type="String">Author</Data></Cell><Cell><Data ss:Type="String">ISBN</Data></Cell><Cell><Data ss:Type="String">Category</Data></Cell><Cell><Data ss:Type="String">Copies</Data></Cell></Row>
+      <Row><Cell><Data ss:Type="String">Refactoring</Data></Cell><Cell ss:Index="3"><Data ss:Type="String">978-0-13-475759-9</Data></Cell><Cell ss:Index="5"><Data ss:Type="Number">4</Data></Cell></Row>
+    </Table></Worksheet>
+    <Worksheet ss:Name="Members"><Table>
+      <Row><Cell><Data ss:Type="String">Student ID</Data></Cell><Cell><Data ss:Type="String">Name</Data></Cell><Cell><Data ss:Type="String">Department</Data></Cell><Cell><Data ss:Type="String">Status</Data></Cell></Row>
+      <Row><Cell><Data ss:Type="String">2025-0950</Data></Cell><Cell><Data ss:Type="String">Garcia, Ana</Data></Cell><Cell><Data ss:Type="String">BSIT</Data></Cell><Cell><Data ss:Type="String">inactive</Data></Cell></Row>
+    </Table></Worksheet>
+    <Worksheet ss:Name="Calendar"><Table>
+      <Row><Cell><Data ss:Type="String">Title</Data></Cell><Cell><Data ss:Type="String">Detail</Data></Cell><Cell><Data ss:Type="String">Date Range</Data></Cell></Row>
+      <Row><Cell><Data ss:Type="String">Start of Enrollment</Data></Cell><Cell><Data ss:Type="String">1st Semester</Data></Cell><Cell><Data ss:Type="String">May 26 – Jun 20</Data></Cell></Row>
+      <Row><Cell><Data ss:Type="String">Foundation Day</Data></Cell><Cell><Data ss:Type="String">Library closed</Data></Cell><Cell><Data ss:Type="String">Sep 12, 2025</Data></Cell></Row>
+    </Table></Worksheet>
+  </Workbook>`;
+
+  const prev = excel.previewImport(sparseXml);
+  assert.equal(prev.ok, true);
+  assert.equal(prev.summary.books.newCount, 1);
+  assert.equal(prev.summary.books.newItems[0].copies, 4);
+  assert.equal(prev.summary.members.newCount, 1);
+  assert.equal(prev.summary.members.newItems[0].status, 'Inactive');
+  assert.equal(prev.summary.calendar.newCount, 1);
+  assert.equal(prev.summary.calendar.duplicateCount, 1);
+
+  const booksBefore = stateApi.get().catalogTitles.length;
+  const committed = excel.commitImport(sparseXml);
+  assert.equal(committed.ok, true);
+  assert.equal(committed.imported, 3);
+  assert.equal(stateApi.get().catalogTitles.length, booksBefore + 1);
+  assert.ok(stateApi.get().nextMemberSeq >= 951);
+
+  // Monotonic sequence counter generates >= 0951
+  const nextMem = service.addMember({ name: 'Auto Seq Member', dept: 'BSIT' });
+  assert.equal(nextMem.ok, true);
+  assert.match(nextMem.data.studentId, /0951$/);
+  assert.ok(nextMem.data.updated_at);
+
+  // Revert Import restores pre-import snapshot
+  assert.equal(excel.canRevertImport(), true);
+  const reverted = excel.revertLastImport();
+  assert.equal(reverted.ok, true);
+  assert.equal(stateApi.get().catalogTitles.length, booksBefore);
+});
+
+test('Documents & Barcode SVG generation + coverUrl persistence', () => {
+  const customCover = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const added = service.addBook({
+    title: 'Cover Photo Book',
+    isbn: '978-0-13-235088-4',
+    copies: 2,
+    coverUrl: customCover,
+  });
+  assert.equal(added.ok, true);
+  assert.equal(added.data.coverUrl, customCover);
+  const resolved = service.resolveBookCover(stateApi.get(), 'Cover Photo Book', 1, '');
+  assert.equal(resolved.coverUrl, customCover);
+
+  const svg = documents.generateCode128Svg('978-0-13-235088-4');
+  assert.match(svg, /^<svg[^>]+role="img"/);
+  assert.match(svg, /<rect /);
+
+  const labelHtml = documents.generateBarcodeLabelHtml(added.data);
+  assert.match(labelHtml, /Cover Photo Book/);
+  assert.match(labelHtml, /978-0-13-235088-4/);
+
+  const clearance = service.checkClearance('Reyes, Shane L.', '2025-06-06T00:00:00Z');
+  const slipHtml = documents.generateClearanceSlipHtml(clearance.data);
+  assert.match(slipHtml, /Library Clearance Slip/);
+  assert.match(slipHtml, /Midterm/);
+
+  const loan = stateApi.get().borrowedBooks[0];
+  const receiptHtml = documents.generateBorrowingReceiptHtml(loan);
+  assert.match(receiptHtml, /Borrowing Receipt/);
+
+  const statementHtml = documents.generateOverdueStatementHtml(service.generateOverdueNotices('2025-06-06T00:00:00Z'));
+  assert.match(statementHtml, /Overdue Fine Statement/);
+});
+
+test('db auth token helpers and AbortController timeout', async () => {
+  dbApi.setAuthToken('jwt-test-token');
+  assert.equal(dbApi.getAuthToken(), 'jwt-test-token');
+  dbApi.clearAuthToken();
+  assert.equal(dbApi.getAuthToken(), '');
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (_url, opts) =>
+    new Promise((_resolve, reject) => {
+      opts.signal.addEventListener('abort', () => {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      });
+    });
+
+  try {
+    await assert.rejects(
+      () => dbApi.remoteRequest('/api/test', { timeoutMs: 25 }),
+      /timed out/i
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 

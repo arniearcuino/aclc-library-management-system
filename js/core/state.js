@@ -69,13 +69,23 @@
     return state;
   }
 
+  function wipeClean() {
+    const db = getDb();
+    state = db && db.wipeToCleanSlate ? db.wipeToCleanSlate() : {};
+    uiState.showOverdueOnly = false;
+    uiState.searchQuery = '';
+    uiState.selectedLoanIdx = null;
+    commit();
+    return state;
+  }
+
   function subscribe(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
   }
 
   root.ACLCLibrary = root.ACLCLibrary || {};
-  root.ACLCLibrary.state = { init, get, getUi, setUi, commit, reset, subscribe };
+  root.ACLCLibrary.state = { init, get, getUi, setUi, commit, reset, wipeClean, subscribe };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = root.ACLCLibrary.state;

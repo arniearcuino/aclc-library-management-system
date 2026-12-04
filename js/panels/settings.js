@@ -9,62 +9,95 @@
     const { settings } = state.get();
 
     container.innerHTML = `
-      <form id="settingsPolicyForm" class="bg-white border border-[#E5ECE7] rounded-[12px] p-6 max-w-[600px]">
-        <div class="flex items-center justify-between gap-4 pb-4 border-b border-[#EEF2EF]">
-          <h2 class="text-[16px] font-semibold text-[#111827]">Library Policy</h2>
-          <button type="submit" class="tactile-btn min-h-[40px] px-4 rounded-[8px] bg-[#0E4623] text-white text-[13px] font-semibold">
-            Save Policy
-          </button>
-        </div>
-
-        <div class="divide-y divide-[#F1F5F2] text-[13px]">
-          <div class="py-4 flex items-center justify-between gap-4">
-            <div>
-              <label for="settingLoanDays" class="font-medium text-[#111827] block">Standard Loan Period (days)</label>
-              <div class="text-[12px] text-[#6B7280]">Default borrowing window for students</div>
-            </div>
-            <input id="settingLoanDays" type="number" min="1" max="90" value="${settings.loanPeriodDays}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-semibold text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
+      <div class="space-y-6 max-w-[600px]">
+        <form id="settingsPolicyForm" class="bg-white border border-[#E5ECE7] rounded-[12px] p-6">
+          <div class="flex items-center justify-between gap-4 pb-4 border-b border-[#EEF2EF]">
+            <h2 class="text-[16px] font-semibold text-[#111827]">Library Policy</h2>
+            <button type="submit" id="saveSettingsBtn" class="tactile-btn min-h-[44px] px-4 rounded-[8px] bg-[#0E4623] text-white text-[13px] font-semibold">
+              Save Policy
+            </button>
           </div>
 
-          <div class="py-4 flex items-center justify-between gap-4">
-            <div>
-              <label for="settingFineRate" class="font-medium text-[#111827] block">Overdue Fine Rate (₱ / day)</label>
-              <div class="text-[12px] text-[#6B7280]">Daily charge per overdue book</div>
+          <div class="divide-y divide-[#F1F5F2] text-[13px]">
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div>
+                <label for="settingLoanDays" class="font-medium text-[#111827] block">Standard Loan Period (days)</label>
+                <div class="text-[12px] text-[#6B7280]">Default borrowing window for students</div>
+              </div>
+              <input id="settingLoanDays" type="number" min="1" max="90" value="${settings.loanPeriodDays}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-semibold text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
             </div>
-            <input id="settingFineRate" type="number" min="0" step="1" value="${settings.overdueFineRate}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-semibold text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
-          </div>
-        </div>
 
-        <details class="mt-4 pt-4 border-t border-[#EEF2EF] text-[13px]">
-          <summary class="cursor-pointer font-medium text-[#14532D] select-none">Advanced Circulation Rules</summary>
-          <div class="mt-4 space-y-4">
-            <div class="flex items-center justify-between gap-4">
-              <label for="settingMaxLoans" class="text-[#374151]">Maximum concurrent loans per student</label>
-              <input id="settingMaxLoans" type="number" min="1" max="20" value="${settings.maxConcurrentLoans}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-medium text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div>
+                <label for="settingFineRate" class="font-medium text-[#111827] block">Overdue Fine Rate (₱ / day)</label>
+                <div class="text-[12px] text-[#6B7280]">Daily charge per overdue book</div>
+              </div>
+              <input id="settingFineRate" type="number" min="0" step="1" value="${settings.overdueFineRate}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-semibold text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
             </div>
-            <div class="flex items-center justify-between gap-4">
-              <label for="settingFacultyDays" class="text-[#374151]">Faculty extended loan window (days)</label>
-              <input id="settingFacultyDays" type="number" min="1" max="180" value="${settings.facultyLoanDays}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-medium text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
+
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div>
+                <label for="settingExamPeriod" class="font-medium text-[#111827] block">Active Exam Period</label>
+                <div class="text-[12px] text-[#6B7280]">Displayed on semester clearance checks</div>
+              </div>
+              <select id="settingExamPeriod" class="h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] font-medium text-[#111827] bg-white focus:outline-none focus:border-[#14532D]">
+                ${['Prelim', 'Midterm', 'Pre-Final', 'Final']
+                  .map((p) => `<option value="${p}" ${(settings.activeExamPeriod || 'Midterm') === p ? 'selected' : ''}>${p}</option>`)
+                  .join('')}
+              </select>
             </div>
-            <div class="pt-3 border-t border-[#F1F5F2] flex items-center justify-between gap-4">
-              <span class="text-[#6B7280]">Restore sample catalog and loan records</span>
-              <button type="button" id="resetDemoDataBtn" class="tactile-secondary min-h-[38px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#B91C1C] hover:bg-[#FEF5F5]">
-                Reset Sample Data
+          </div>
+
+          <details class="mt-4 pt-4 border-t border-[#EEF2EF] text-[13px]">
+            <summary class="cursor-pointer font-medium text-[#14532D] select-none">Advanced Circulation Rules</summary>
+            <div class="mt-4 space-y-4">
+              <div class="flex items-center justify-between gap-4">
+                <label for="settingMaxLoans" class="text-[#374151]">Maximum concurrent loans per student</label>
+                <input id="settingMaxLoans" type="number" min="1" max="20" value="${settings.maxConcurrentLoans}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-medium text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
+              </div>
+              <div class="flex items-center justify-between gap-4">
+                <label for="settingFacultyDays" class="text-[#374151]">Faculty extended loan window (days)</label>
+                <input id="settingFacultyDays" type="number" min="1" max="180" value="${settings.facultyLoanDays}" class="w-24 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-right font-medium text-[#111827] tabular-nums focus:outline-none focus:border-[#14532D]" />
+              </div>
+              <div class="pt-3 border-t border-[#F1F5F2] flex items-center justify-between gap-4">
+                <span class="text-[#6B7280]">Restore sample catalog and loan records</span>
+                <button type="button" id="resetDemoDataBtn" class="tactile-secondary min-h-[40px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#B91C1C] hover:bg-[#FEF5F5]">
+                  Reset Sample Data
+                </button>
+              </div>
+            </div>
+          </details>
+        </form>
+
+        <details id="dangerZoneDetails" class="bg-white border border-[#F3D1D1] rounded-[12px] p-6 text-[13px]">
+          <summary class="cursor-pointer font-semibold text-[#B91C1C] select-none">Danger Zone</summary>
+          <form id="dangerZoneResetForm" class="mt-4 pt-4 border-t border-[#F9E4E4] space-y-3">
+            <p class="text-[12.5px] text-[#374151]">Permanently clear all catalog books, members, loans, and reservations to start with a clean slate.</p>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <input id="dangerZoneConfirmInput" type="text" placeholder="Type RESET to confirm" autocomplete="off" class="flex-1 min-w-[180px] h-[44px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] focus:outline-none focus:border-[#B91C1C]" />
+              <button type="submit" id="dangerZoneResetBtn" disabled class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#E5B4B4] text-[13px] font-semibold text-[#B91C1C] opacity-50 cursor-not-allowed hover:bg-[#FEF5F5]">
+                Clear All Data
               </button>
             </div>
-          </div>
+          </form>
         </details>
-      </form>
+      </div>
     `;
 
-    document.getElementById('settingsPolicyForm').addEventListener('submit', (e) => {
+    const policyForm = document.getElementById('settingsPolicyForm');
+    const saveBtn = document.getElementById('saveSettingsBtn');
+    const dirtyHandle = ui.bindDirtySave(policyForm, saveBtn);
+
+    policyForm.addEventListener('submit', (e) => {
       e.preventDefault();
       service.updateSettings({
         loanPeriodDays: document.getElementById('settingLoanDays').value,
         overdueFineRate: document.getElementById('settingFineRate').value,
         maxConcurrentLoans: document.getElementById('settingMaxLoans').value,
         facultyLoanDays: document.getElementById('settingFacultyDays').value,
+        activeExamPeriod: document.getElementById('settingExamPeriod').value,
       });
+      dirtyHandle.refresh();
       ui.showToast('Library policy saved');
     });
 
@@ -75,6 +108,27 @@
       render(container);
       ui.showToast('Sample data restored');
     });
+
+    const dzInput = document.getElementById('dangerZoneConfirmInput');
+    const dzBtn = document.getElementById('dangerZoneResetBtn');
+    const dzForm = document.getElementById('dangerZoneResetForm');
+    if (dzInput && dzBtn && dzForm) {
+      dzInput.addEventListener('input', () => {
+        const ready = dzInput.value.trim() === 'RESET';
+        dzBtn.disabled = !ready;
+        dzBtn.classList.toggle('opacity-50', !ready);
+        dzBtn.classList.toggle('cursor-not-allowed', !ready);
+      });
+      dzForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (dzInput.value.trim() !== 'RESET') return;
+        state.wipeClean();
+        ui.syncKpis();
+        root.ACLCLibrary.panels.dashboard.render();
+        render(container);
+        ui.showToast('All library data cleared');
+      });
+    }
   }
 
   root.ACLCLibrary = root.ACLCLibrary || {};

@@ -20,7 +20,7 @@
         ${
           s.reservations.length === 0
             ? `<div class="py-12 px-6 text-center">
-                 <p class="text-[14px] font-medium text-[#111827]">No pending reservations</p>
+                 <p class="text-[14px] font-medium text-[#111827]">Sorry, nothing added yet</p>
                  <p class="text-[13px] text-[#6B7280] mt-1">Create a reservation when a student requests an unavailable title.</p>
                  <button type="button" id="emptyAddReservationBtn" class="tactile-secondary mt-4 min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] text-[13px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
                    New Reservation
@@ -33,11 +33,17 @@
                        r.status === 'Ready for Pickup'
                          ? 'bg-[#E6F4EA] text-[#166534]'
                          : 'bg-[#FEF3C7] text-[#B45309]';
+                     const cover = service.resolveBookCover
+                       ? service.resolveBookCover(s, r.title, 1, r.coverUrl)
+                       : { coverIndex: 1, coverUrl: r.coverUrl };
                      return `
                        <div class="stagger-target px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-[#F9FBFA] transition-colors">
-                         <div>
-                           <div class="font-medium text-[#111827]">${ui.escapeHtml(r.title)}</div>
-                           <div class="text-[12px] text-[#6B7280] tabular-nums">${ui.escapeHtml(r.requester)} (${ui.escapeHtml(r.dept)}) · Requested ${ui.escapeHtml(r.requestedDate)}</div>
+                         <div class="flex items-center gap-3 min-w-0">
+                           ${ui.createBookCover(cover.coverIndex, cover.coverUrl)}
+                           <div>
+                             <div class="font-medium text-[#111827]">${ui.escapeHtml(r.title)}</div>
+                             <div class="text-[12px] text-[#6B7280] tabular-nums">${ui.escapeHtml(r.requester)} (${ui.escapeHtml(r.dept)}) · Requested ${ui.escapeHtml(r.requestedDate)}</div>
+                           </div>
                          </div>
                          <div class="flex items-center gap-3 shrink-0">
                            <span class="inline-block rounded-full px-2.5 py-1 text-[12px] font-medium leading-none ${badgeClass}">${ui.escapeHtml(r.status)}</span>

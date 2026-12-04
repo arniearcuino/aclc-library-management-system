@@ -65,6 +65,16 @@ def run_tests():
             page.evaluate("localStorage.clear()")
             page.reload(wait_until="networkidle")
 
+            # 0. Verify clean-slate empty state
+            expect(page.locator("#kpiTotalBooks")).to_have_text("0")
+            expect(page.locator("#emptyBorrowedState")).to_be_visible()
+
+            # Load sample dataset for end-to-end feature verification
+            page.click("button[data-nav='Settings']")
+            page.click("#settingsPolicyForm details summary")
+            page.click("#resetDemoDataBtn")
+            page.click("button[data-nav='Dashboard']")
+
             # 1. One-Click Overdue Notice Export (Dashboard Overdue tab)
             page.click("#tabOverdueLoans")
             expect(page.locator("#exportOverdueNoticesBtn")).to_be_visible()
@@ -141,7 +151,7 @@ def run_tests():
             # Open mobile scanner.html in a second tab and push a real scan over HTTP -> SSE
             phone_page = context.new_page()
             phone_page.on("pageerror", lambda err: errors.append(f"phone.pageerror: {err}"))
-            phone_page.goto(f"{base_url}/scan", wait_until="networkidle")
+            phone_page.goto(f"{base_url}/scan", wait_until="load")
             phone_page.click("[data-target='search']")
             phone_page.fill("#manualCodeInput", "Database Systems Concepts")
             phone_page.click("#manualScanForm button[type='submit']")
@@ -162,6 +172,70 @@ def run_tests():
             selected_text = page.locator("#returnSelect option:checked").inner_text()
             assert "Fundamentals of Information Systems" in selected_text
             page.keyboard.press("Escape")
+
+            # 7. Real Browser Excel Export -> Clean Slate -> Import Preview -> Commit -> Revert
+            page.click("button[data-nav='Books']")
+            page.click("#openExcelModalBtn")
+            expect(page.locator("#excelImportExportModal")).to_have_class(
+                "modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 is-open"
+            )
+            with page.expect_download() as xls_dl_info:
+                page.click("#exportExcelBtn")
+            xls_path = xls_dl_info.value.path()
+            page.keyboard.press("Escape")
+
+            # Wipe to clean slate via Settings Danger Zone
+            page.click("button[data-nav='Settings']")
+            page.click("#dangerZoneDetails summary")
+            page.fill("#dangerZoneConfirmInput", "RESET")
+            page.click("#dangerZoneResetBtn")
+            expect(page.locator("#kpiTotalBooks")).to_have_text("0")
+
+            # Import the exported .xls file in Books modal and then revert it
+            page.click("button[data-nav='Books']")
+            page.click("#openExcelModalBtn")
+            page.set_input_files("#importExcelFileInput", xls_path)
+            expect(page.locator("#excelImportPreviewBox")).to_contain_text("Import Preview")
+            page.click("#commitExcelImportBtn")
+            assert int(page.locator("#kpiTotalBooks").inner_text().replace(",", "")) > 0
+
+            page.click("#openExcelModalBtn")
+            expect(page.locator("#revertExcelImportBtn")).to_be_visible()
+            page.click("#revertExcelImportBtn")
+            expect(page.locator("#kpiTotalBooks")).to_have_text("0")
+
+            # 8. Authenticated scanner.html gate (SCANNER_AUTH_REQUIRED=true)
+            os.environ["SCANNER_AUTH_REQUIRED"] = "true"
+            os.environ["ADMIN_EMAIL"] = "scanner-admin@aclc.edu.ph"
+            os.environ["ADMIN_PASSWORD"] = "scan-pass-123"
+            auth_srv = create_server(host="127.0.0.1", port=0)
+            auth_port = auth_srv.server_address[1]
+            auth_t = threading.Thread(target=auth_srv.serve_forever, daemon=True)
+            auth_t.start()
+            try:
+                auth_ctx = browser.new_context(viewport={"width": 460, "height": 820})
+                auth_page = auth_ctx.new_page()
+                auth_page.on("pageerror", lambda err: errors.append(f"auth.pageerror: {err}"))
+                auth_page.goto(f"http://127.0.0.1:{auth_port}/scan", wait_until="load")
+                expect(auth_page.locator("#scannerAuthGate")).to_be_visible()
+                expect(auth_page.locator("#scannerWorkspace")).to_be_hidden()
+
+                auth_page.fill("#scannerAuthEmail", "scanner-admin@aclc.edu.ph")
+                auth_page.fill("#scannerAuthPassword", "scan-pass-123")
+                auth_page.click("#scannerAuthForm button[type='submit']")
+                expect(auth_page.locator("#scannerWorkspace")).to_be_visible()
+                expect(auth_page.locator("#scannerAuthGate")).to_be_hidden()
+
+                auth_page.fill("#manualCodeInput", "978-0-13-235088-4")
+                auth_page.click("#manualScanForm button[type='submit']")
+                expect(auth_page.locator("#lastScanBadge")).to_contain_text("978-0-13-235088-4")
+                auth_ctx.close()
+            finally:
+                os.environ.pop("SCANNER_AUTH_REQUIRED", None)
+                os.environ.pop("ADMIN_EMAIL", None)
+                os.environ.pop("ADMIN_PASSWORD", None)
+                auth_srv.shutdown()
+                auth_srv.server_close()
 
             browser.close()
     finally:

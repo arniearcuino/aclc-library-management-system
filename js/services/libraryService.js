@@ -27,8 +27,43 @@
     return state.memberList.find((m) => m.name.trim().toLowerCase() === n);
   }
 
+  function nowIso() {
+    return new Date().toISOString();
+  }
+
+  function extractTrailingInt(val) {
+    const m = String(val || '').match(/(\d+)\s*$/);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function syncSequenceCounters(state) {
+    let maxMember = 0;
+    (state.memberList || []).forEach((m) => {
+      const n = extractTrailingInt(m.studentId);
+      if (n > maxMember) maxMember = n;
+    });
+    state.nextMemberSeq = Math.max(Number(state.nextMemberSeq) || 1, maxMember + 1);
+
+    let maxReceipt = 0;
+    (state.borrowedBooks || []).forEach((l) => {
+      const n = Math.max(extractTrailingInt(l.receiptNo), extractTrailingInt(l.id));
+      if (n > maxReceipt) maxReceipt = n;
+    });
+    state.nextReceiptSeq = Math.max(Number(state.nextReceiptSeq) || 1, maxReceipt + 1);
+  }
+
+  function resolveBookCover(state, title, fallbackIndex = 1, explicitCoverUrl = '') {
+    const cleanExplicit = String(explicitCoverUrl || '').trim();
+    if (cleanExplicit) return { coverIndex: fallbackIndex, coverUrl: cleanExplicit };
+    const match = findCatalogBookByTitle(state, title);
+    if (match) {
+      return { coverIndex: match.coverIndex || fallbackIndex, coverUrl: match.coverUrl || '' };
+    }
+    return { coverIndex: fallbackIndex, coverUrl: '' };
+  }
+
   // ==================== BOOKS CRUD ====================
-  function addBook({ title, author = '', isbn = '', category = 'General', copies = 1, coverIndex }) {
+  function addBook({ title, author = '', isbn = '', category = 'General', copies = 1, coverIndex, coverUrl = '' }) {
     const s = getStateApi().get();
     const cleanTitle = String(title || '').trim();
     if (!cleanTitle) return { ok: false, error: 'Book title is required.' };
@@ -44,6 +79,8 @@
       copies: count,
       available: count,
       coverIndex: nextCover,
+      coverUrl: String(coverUrl || '').trim(),
+      updated_at: nowIso(),
     };
 
     s.catalogTitles.unshift(book);
@@ -53,7 +90,7 @@
     return { ok: true, data: book };
   }
 
-  function updateBook(id, { title, author, isbn, category, copies }) {
+  function updateBook(id, { title, author, isbn, category, copies, coverUrl }) {
     const s = getStateApi().get();
     const book = s.catalogTitles.find((b) => b.id === id);
     if (!book) return { ok: false, error: 'Book not found.' };
@@ -69,8 +106,10 @@
     if (author !== undefined) book.author = String(author).trim() || book.author;
     if (isbn !== undefined) book.isbn = String(isbn).trim() || book.isbn;
     if (category !== undefined) book.category = String(category).trim() || book.category;
+    if (coverUrl !== undefined) book.coverUrl = String(coverUrl || '').trim();
     book.copies = nextCopies;
     book.available = Math.max(0, Math.min(nextCopies, book.available + delta));
+    book.updated_at = nowIso();
     const availDelta = book.available - prevAvailable;
 
     s.kpis.totalBooks = Math.max(0, s.kpis.totalBooks + delta);
@@ -97,13 +136,28 @@
     const cleanName = String(name || '').trim();
     if (!cleanName) return { ok: false, error: 'Member name is required.' };
 
+    syncSequenceCounters(s);
+    const providedId = String(studentId || '').trim();
+    let finalStudentId = providedId;
+    if (!finalStudentId) {
+      const seq = s.nextMemberSeq;
+      s.nextMemberSeq = seq + 1;
+      finalStudentId = `${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+    } else {
+      const parsedSeq = extractTrailingInt(finalStudentId);
+      if (parsedSeq >= s.nextMemberSeq) {
+        s.nextMemberSeq = parsedSeq + 1;
+      }
+    }
+
     const member = {
       id: genId('mem'),
-      studentId: String(studentId || '').trim() || `2025-${String(1000 + s.memberList.length + 1).slice(-4)}`,
+      studentId: finalStudentId,
       name: cleanName,
       dept: String(dept || 'BSIT').trim(),
       activeLoans: 0,
       status: status || 'Active',
+      updated_at: nowIso(),
     };
 
     s.memberList.unshift(member);
@@ -121,9 +175,16 @@
     if (!cleanName) return { ok: false, error: 'Member name is required.' };
 
     member.name = cleanName;
-    if (studentId !== undefined) member.studentId = String(studentId).trim() || member.studentId;
+    if (studentId !== undefined) {
+      member.studentId = String(studentId).trim() || member.studentId;
+      const parsedSeq = extractTrailingInt(member.studentId);
+      if (parsedSeq >= (Number(s.nextMemberSeq) || 1)) {
+        s.nextMemberSeq = parsedSeq + 1;
+      }
+    }
     if (dept !== undefined) member.dept = String(dept).trim() || member.dept;
     if (status !== undefined) member.status = String(status).trim() || member.status;
+    member.updated_at = nowIso();
 
     getStateApi().commit();
     return { ok: true, data: member };
@@ -160,6 +221,11 @@
       return { ok: false, error: `Member "${memberMatch.name}" is inactive.` };
     }
 
+    syncSequenceCounters(s);
+    const receiptSeq = s.nextReceiptSeq;
+    s.nextReceiptSeq = receiptSeq + 1;
+    const receiptNo = `REC-${new Date().getFullYear()}-${String(receiptSeq).padStart(5, '0')}`;
+
     const todayStr = ui
       ? ui.formatDisplayDate(new Date())
       : new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
@@ -167,12 +233,15 @@
 
     const loan = {
       id: genId('loan'),
+      receiptNo,
       title: catalogMatch ? catalogMatch.title : cleanTitle,
       borrower: cleanBorrower,
       borrowed: todayStr,
       due: dueStr,
       status: 'Borrowed',
       coverIndex: catalogMatch ? catalogMatch.coverIndex : ((s.borrowedBooks.length % 10) + 1),
+      coverUrl: catalogMatch ? (catalogMatch.coverUrl || '') : '',
+      updated_at: nowIso(),
     };
 
     s.borrowedBooks.unshift(loan);
@@ -234,6 +303,7 @@
       loan.status = 'Borrowed';
       s.kpis.overdueCount = Math.max(0, s.kpis.overdueCount - 1);
     }
+    loan.updated_at = nowIso();
 
     getStateApi().commit();
     return { ok: true, data: loan };
@@ -251,6 +321,7 @@
       loan.status = 'Overdue';
       s.kpis.overdueCount += 1;
     }
+    loan.updated_at = nowIso();
 
     getStateApi().commit();
     return { ok: true, data: loan };
@@ -273,6 +344,7 @@
       dept: String(dept || 'BSIT').trim(),
       requestedDate: ui ? ui.formatDisplayDate(new Date()) : 'May 22, 2025',
       status: 'Pending',
+      updated_at: nowIso(),
     };
 
     s.reservations.unshift(reservation);
@@ -322,12 +394,16 @@
     return { ok: true };
   }
 
-  function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays }) {
+  function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays, activeExamPeriod }) {
     const s = getStateApi().get();
     s.settings.loanPeriodDays = Math.max(1, parseInt(loanPeriodDays, 10) || 14);
     s.settings.overdueFineRate = Math.max(0, parseFloat(overdueFineRate) || 0);
     s.settings.maxConcurrentLoans = Math.max(1, parseInt(maxConcurrentLoans, 10) || 3);
     s.settings.facultyLoanDays = Math.max(1, parseInt(facultyLoanDays, 10) || 30);
+    if (activeExamPeriod !== undefined && String(activeExamPeriod).trim()) {
+      s.settings.activeExamPeriod = String(activeExamPeriod).trim();
+    }
+    s.settings.updated_at = nowIso();
     getStateApi().commit();
     return { ok: true, data: s.settings };
   }
@@ -363,6 +439,7 @@
     );
 
     const fineRate = Number((s.settings && s.settings.overdueFineRate) ?? (root.ACLCLibrary.config?.defaults?.overdueFineRate ?? 10));
+    const examPeriod = (s.settings && s.settings.activeExamPeriod) || 'Midterm';
     const overdueLoans = activeLoans
       .filter((loan) => loan.status === 'Overdue')
       .map((loan) => {
@@ -382,6 +459,7 @@
       data: {
         cleared,
         status: cleared ? 'Cleared' : 'Blocked',
+        examPeriod,
         query: q,
         member: member || null,
         displayName: member ? member.name : targetName,
@@ -450,7 +528,7 @@
           author: localMatch.author || '',
           category: localMatch.category || 'General',
           coverIndex: localMatch.coverIndex || 1,
-          coverUrl: '',
+          coverUrl: localMatch.coverUrl || '',
           source: 'local-catalog',
         },
       };
@@ -581,6 +659,8 @@
     checkClearance,
     lookupIsbn,
     generateOverdueNotices,
+    syncSequenceCounters,
+    resolveBookCover,
   };
 
   root.ACLCLibrary = root.ACLCLibrary || {};

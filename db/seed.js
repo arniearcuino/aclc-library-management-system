@@ -146,9 +146,9 @@
         },
       ],
       notifications: [
-        { id: 'notif-1', title: '64 overdue books', detail: 'Reminders queued for 12 students.', read: false },
-        { id: 'notif-2', title: 'New reservation', detail: 'Database Systems Concepts requested.', read: false },
-        { id: 'notif-3', title: '245 new titles added', detail: 'Catalog updated for this month.', read: false },
+        { id: 'notif-1', title: '64 overdue books', detail: 'Reminders queued for 12 students.', read: false, nav: 'Circulation', recordId: 'loan-3' },
+        { id: 'notif-2', title: 'New reservation', detail: 'Database Systems Concepts requested.', read: false, nav: 'Reservations', recordId: 'res-1' },
+        { id: 'notif-3', title: '245 new titles added', detail: 'Catalog updated for this month.', read: false, nav: 'Books', recordId: 'book-1' },
       ],
       circulationDatasets: {
         thisMonth: [
@@ -173,19 +173,93 @@
           { week: 'Wk 5', value: 790 },
         ],
       },
+      academicCalendar: [
+        { title: 'Start of Enrollment', detail: '1st Semester', dateRange: 'May 26 – Jun 20' },
+        { title: 'Classes Begin', detail: 'Library extended hours', dateRange: 'Jun 23, 2025' },
+        { title: 'Midterm Examinations', detail: 'Quiet study period', dateRange: 'Aug 15 – 21' },
+        { title: 'Final Examinations', detail: 'Clearance week follows', dateRange: 'Oct 27 – Nov 2' },
+        { title: 'Deadline of Grades', detail: 'End of semester clearance', dateRange: 'Nov 7, 2025' },
+      ],
+      nextMemberSeq: 312,
+      nextReceiptSeq: 6,
       settings: {
         loanPeriodDays: policy.loanPeriodDays,
         overdueFineRate: policy.overdueFineRate,
         maxConcurrentLoans: policy.maxConcurrentLoans,
         facultyLoanDays: policy.facultyLoanDays,
+        activeExamPeriod: policy.activeExamPeriod || 'Midterm',
+      },
+    };
+  }
+
+  function getEmptyData(defaults) {
+    const policy = defaults || {
+      loanPeriodDays: 14,
+      overdueFineRate: 10,
+      maxConcurrentLoans: 3,
+      facultyLoanDays: 30,
+    };
+
+    return {
+      kpis: {
+        totalBooks: 0,
+        registeredMembers: 0,
+        booksBorrowedCount: 0,
+        availableCount: 0,
+        overdueCount: 0,
+        reservedCount: 0,
+      },
+      borrowedBooks: [],
+      catalogTitles: [],
+      memberList: [],
+      reservations: [],
+      notifications: [],
+      circulationDatasets: {
+        thisMonth: [
+          { week: 'Wk 1', value: 0 },
+          { week: 'Wk 2', value: 0 },
+          { week: 'Wk 3', value: 0 },
+          { week: 'Wk 4', value: 0 },
+          { week: 'Wk 5', value: 0 },
+        ],
+        lastMonth: [
+          { week: 'Wk 1', value: 0 },
+          { week: 'Wk 2', value: 0 },
+          { week: 'Wk 3', value: 0 },
+          { week: 'Wk 4', value: 0 },
+          { week: 'Wk 5', value: 0 },
+        ],
+        thisSemester: [
+          { week: 'Wk 1', value: 0 },
+          { week: 'Wk 2', value: 0 },
+          { week: 'Wk 3', value: 0 },
+          { week: 'Wk 4', value: 0 },
+          { week: 'Wk 5', value: 0 },
+        ],
+      },
+      academicCalendar: [
+        { title: 'Start of Enrollment', detail: '1st Semester', dateRange: 'May 26 – Jun 20' },
+        { title: 'Classes Begin', detail: 'Library extended hours', dateRange: 'Jun 23, 2025' },
+        { title: 'Midterm Examinations', detail: 'Quiet study period', dateRange: 'Aug 15 – 21' },
+        { title: 'Final Examinations', detail: 'Clearance week follows', dateRange: 'Oct 27 – Nov 2' },
+        { title: 'Deadline of Grades', detail: 'End of semester clearance', dateRange: 'Nov 7, 2025' },
+      ],
+      nextMemberSeq: 1,
+      nextReceiptSeq: 1,
+      settings: {
+        loanPeriodDays: policy.loanPeriodDays,
+        overdueFineRate: policy.overdueFineRate,
+        maxConcurrentLoans: policy.maxConcurrentLoans,
+        facultyLoanDays: policy.facultyLoanDays,
+        activeExamPeriod: policy.activeExamPeriod || 'Midterm',
       },
     };
   }
 
   root.ACLCLibrary = root.ACLCLibrary || {};
-  root.ACLCLibrary.seed = { getSeedData };
+  root.ACLCLibrary.seed = { getSeedData, getEmptyData };
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { getSeedData };
+    module.exports = { getSeedData, getEmptyData };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

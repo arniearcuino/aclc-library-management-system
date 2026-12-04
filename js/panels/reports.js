@@ -13,14 +13,29 @@
     const endX = 424;
     const topY = 14;
     const baseY = 144;
-    const maxVal = 1000;
-    const stepX = (endX - startX) / (data.length - 1);
+    const peak = Math.max(0, ...data.map((d) => Number(d.value) || 0));
+    const maxVal = Math.max(5, Math.ceil((peak * 1.25) / 5) * 5);
+    const stepX = data.length > 1 ? (endX - startX) / (data.length - 1) : 0;
+
+    const yAxisGroup = document.getElementById('circYAxisGroup');
+    if (yAxisGroup) {
+      const steps = 5;
+      const lines = [];
+      for (let i = 0; i <= steps; i++) {
+        const val = Math.round((maxVal * (steps - i)) / steps);
+        const y = topY + ((baseY - topY) * i) / steps;
+        const label = val >= 1000 && val % 1000 === 0 ? `${val / 1000}K` : String(val);
+        const stroke = i === steps ? '#DCE4DF' : '#EEF2EF';
+        lines.push(`<text x="34" y="${(y + 4).toFixed(1)}">${label}</text><line x1="40" y1="${y.toFixed(1)}" x2="444" y2="${y.toFixed(1)}" stroke="${stroke}" stroke-width="1" />`);
+      }
+      yAxisGroup.innerHTML = lines.join('');
+    }
 
     const pts = data.map((d, i) => ({
       x: startX + i * stepX,
-      y: baseY - (d.value / maxVal) * (baseY - topY),
+      y: baseY - ((Number(d.value) || 0) / maxVal) * (baseY - topY),
       week: d.week,
-      value: d.value,
+      value: Number(d.value) || 0,
     }));
 
     const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
@@ -137,14 +152,7 @@
                   <stop offset="100%" stop-color="#14532D" stop-opacity="0.01" />
                 </linearGradient>
               </defs>
-              <g font-size="12" fill="#6B7280" text-anchor="end" font-family="Inter, sans-serif">
-                <text x="30" y="18">1K</text><line x1="38" y1="14" x2="444" y2="14" stroke="#EEF2EF" stroke-width="1" />
-                <text x="30" y="44">800</text><line x1="38" y1="40" x2="444" y2="40" stroke="#EEF2EF" stroke-width="1" />
-                <text x="30" y="70">600</text><line x1="38" y1="66" x2="444" y2="66" stroke="#EEF2EF" stroke-width="1" />
-                <text x="30" y="96">400</text><line x1="38" y1="92" x2="444" y2="92" stroke="#EEF2EF" stroke-width="1" />
-                <text x="30" y="122">200</text><line x1="38" y1="118" x2="444" y2="118" stroke="#EEF2EF" stroke-width="1" />
-                <text x="30" y="148">0</text><line x1="38" y1="144" x2="444" y2="144" stroke="#DCE4DF" stroke-width="1" />
-              </g>
+              <g id="circYAxisGroup" font-size="12" fill="#6B7280" text-anchor="end" font-family="Inter, sans-serif"></g>
               <path id="circAreaPath" fill="url(#circAreaGrad)" />
               <path id="circLinePath" fill="none" stroke="#14532D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
               <g id="circPointsGroup"></g>

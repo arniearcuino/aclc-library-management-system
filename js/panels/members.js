@@ -14,6 +14,9 @@
     document.getElementById('editMemberName').value = member.name;
     document.getElementById('editMemberDept').value = member.dept || 'BSIT';
     document.getElementById('editMemberStatus').value = member.status || 'Active';
+    if (root.ACLCLibrary.refreshEditMemberDirty) {
+      root.ACLCLibrary.refreshEditMemberDirty();
+    }
     ui.openModal('editMemberModal');
   }
 
@@ -23,6 +26,7 @@
     const uiState = state.getUi();
     const q = (uiState.membersQuery || '').trim().toLowerCase();
     const deptFilter = uiState.membersDept || 'All';
+    const sortState = uiState.membersSort || { key: '', step: 0 };
 
     const filtered = s.memberList.filter((m) => {
       if (deptFilter !== 'All' && m.dept !== deptFilter) return false;
@@ -33,6 +37,19 @@
         (m.dept || '').toLowerCase().includes(q)
       );
     });
+
+    const sorted = ui.sortRows(filtered, sortState, {
+      studentId: (m) => m.studentId || '',
+      name: (m) => m.name || '',
+      dept: (m) => m.dept || '',
+      activeLoans: (m) => Number(m.activeLoans) || 0,
+      status: (m) => m.status || 'Active',
+    });
+
+    const thBtn = (key, label, alignRight = false) => {
+      const ind = ui.sortIndicator(sortState, key);
+      return `<button type="button" data-members-sort="${key}" class="inline-flex items-center gap-1 font-medium hover:text-[#111827] ${alignRight ? 'ml-auto' : ''}">${label}<span class="text-[#14532D]">${ind}</span></button>`;
+    };
 
     container.innerHTML = `
       <div class="bg-white border border-[#E5ECE7] rounded-[12px] overflow-hidden">
@@ -64,28 +81,32 @@
           </div>
         </div>
         ${
-          filtered.length === 0
+          sorted.length === 0
             ? `<div class="py-12 px-6 text-center">
-                 <p class="text-[14px] font-medium text-[#111827]">No matching members</p>
-                 <p class="text-[13px] text-[#6B7280] mt-1">Adjust the filter or register a new library member.</p>
-                 <button type="button" id="membersResetFilterBtn" class="tactile-secondary mt-4 min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] text-[13px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
-                   Show all members
-                 </button>
+                 <p class="text-[14px] font-medium text-[#111827]">${s.memberList.length === 0 ? 'Sorry, nothing added yet' : 'No matching members'}</p>
+                 <p class="text-[13px] text-[#6B7280] mt-1">${s.memberList.length === 0 ? 'Import an Excel workbook or register your first member.' : 'Adjust the filter or register a new library member.'}</p>
+                 <div class="mt-4 flex flex-wrap justify-center gap-2.5">
+                   ${
+                     s.memberList.length === 0
+                       ? `<button type="button" id="membersEmptyImportBtn" class="tactile-secondary min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] text-[13px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Import Excel</button>`
+                       : `<button type="button" id="membersResetFilterBtn" class="tactile-secondary min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] text-[13px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Show all members</button>`
+                   }
+                 </div>
                </div>`
             : `<div class="overflow-x-auto">
                  <table class="w-full text-[13px] border-collapse min-w-[600px]">
                    <thead>
                      <tr class="border-b border-[#EEF2EF] text-[12px] font-medium text-[#6B7280] bg-[#FAFBF9]">
-                       <th class="text-left py-2.5 pl-6 pr-3">ID</th>
-                       <th class="text-left py-2.5 px-3">Member Name</th>
-                       <th class="text-left py-2.5 px-3">Department</th>
-                       <th class="text-right py-2.5 px-3">Active Loans</th>
-                       <th class="text-left py-2.5 px-3">Status</th>
+                       <th class="text-left py-2.5 pl-6 pr-3">${thBtn('studentId', 'ID')}</th>
+                       <th class="text-left py-2.5 px-3">${thBtn('name', 'Member Name')}</th>
+                       <th class="text-left py-2.5 px-3">${thBtn('dept', 'Department')}</th>
+                       <th class="text-right py-2.5 px-3">${thBtn('activeLoans', 'Active Loans', true)}</th>
+                       <th class="text-left py-2.5 px-3">${thBtn('status', 'Status')}</th>
                        <th class="text-right py-2.5 pl-3 pr-6">Actions</th>
                      </tr>
                    </thead>
                    <tbody id="membersTableBody" class="divide-y divide-[#F1F5F2]">
-                     ${filtered
+                     ${sorted
                        .map((m) => {
                          const statusClass =
                            m.status === 'Inactive'
@@ -96,7 +117,7 @@
                          <td class="py-3 pl-6 pr-3 text-[#6B7280] tabular-nums whitespace-nowrap">${ui.escapeHtml(m.studentId || '—')}</td>
                          <td class="py-3 px-3 font-medium text-[#111827]">${ui.escapeHtml(m.name)}</td>
                          <td class="py-3 px-3 text-[#6B7280]">${ui.escapeHtml(m.dept)}</td>
-                         <td class="py-3 px-3 text-right tabular-nums">${m.activeLoans || 0}</td>
+                         <td class="py-3 px-3 text-right tabular-nums">${Number(m.activeLoans) || 0}</td>
                          <td class="py-3 px-3 whitespace-nowrap">
                            <span class="inline-block rounded-full px-2.5 py-1 text-[12px] font-medium leading-none ${statusClass}">${ui.escapeHtml(m.status || 'Active')}</span>
                          </td>
@@ -117,6 +138,14 @@
     `;
 
     document.getElementById('panelAddMemberBtn').addEventListener('click', () => ui.openModal('addMemberModal'));
+
+    container.querySelectorAll('[data-members-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-members-sort');
+        state.setUi({ membersSort: ui.cycleSort(uiState.membersSort, key) });
+        render(container);
+      });
+    });
 
     const openClearanceBtn = document.getElementById('openClearanceModalBtn');
     if (openClearanceBtn && root.ACLCLibrary.openClearanceModal) {
@@ -150,6 +179,11 @@
         state.setUi({ membersDept: e.target.value });
         render(container);
       });
+    }
+
+    const emptyImportBtn = document.getElementById('membersEmptyImportBtn');
+    if (emptyImportBtn && root.ACLCLibrary.openExcelModal) {
+      emptyImportBtn.addEventListener('click', () => root.ACLCLibrary.openExcelModal());
     }
 
     const resetBtn = document.getElementById('membersResetFilterBtn');

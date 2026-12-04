@@ -10,8 +10,15 @@ Provides:
 from __future__ import annotations
 
 import argparse
+import datetime
+import ipaddress
 import json
 import os
+import re
+import shutil
+import socket
+import ssl
+import subprocess
 import threading
 import time
 import urllib.error
@@ -19,12 +26,33 @@ import urllib.request
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List
-from urllib.parse import parse_qs, urlparse
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, unquote, urlparse
 
+from .db import LibraryDB
 from .name_parser import extract_text_from_image_base64, is_ocr_available, parse_id_text
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+
+PUBLIC_ENV_ALLOWLIST = (
+    "APP_NAME",
+    "APP_ENV",
+    "API_BASE_URL",
+    "STORAGE_MODE",
+    "LOAN_PERIOD_DAYS",
+    "OVERDUE_FINE_RATE",
+    "MAX_CONCURRENT_LOANS",
+    "FACULTY_LOAN_DAYS",
+    "SCANNER_BRIDGE_URL",
+    "PYTHON_API_URL",
+    "OPEN_LIBRARY_API_URL",
+    "API_TIMEOUT_MS",
+    "AUTH_REQUIRED",
+    "SCANNER_AUTH_REQUIRED",
+    "START_CLEAN_SLATE",
+)
+
+_BAD_PCT_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
 def load_dotenv(env_path: Path) -> Dict[str, str]:
@@ -43,6 +71,49 @@ def load_dotenv(env_path: Path) -> Dict[str, str]:
     return values
 
 
+def _is_malformed_url(raw_path: str) -> bool:
+    if not raw_path or "\x00" in raw_path:
+        return True
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_path):
+        return True
+    if _BAD_PCT_RE.search(raw_path):
+        return True
+    parsed = urlparse(raw_path)
+    decoded = unquote(parsed.path).replace("\\", "/")
+    if "\x00" in decoded:
+        return True
+    if any(seg == ".." for seg in decoded.split("/")):
+        return True
+    return False
+
+
+def _is_forbidden_path(raw_path: str, root_dir: Path) -> bool:
+    parsed = urlparse(raw_path)
+    decoded = unquote(parsed.path).replace("\\", "/")
+    norm = decoded.lstrip("/")
+    if not norm:
+        return False
+    segments = [seg for seg in norm.split("/") if seg]
+    if any(seg.startswith(".") for seg in segments):
+        return True
+    lower_norm = norm.lower()
+    if lower_norm == "config/env.local.js":
+        return True
+    first = segments[0].lower() if segments else ""
+    if first in ("python", "tests"):
+        return True
+    if first == "db" and lower_norm not in ("db/seed.js", "db/client.js"):
+        return True
+    try:
+        resolved_root = root_dir.resolve()
+        resolved_target = (resolved_root / norm).resolve()
+        if resolved_target != resolved_root and resolved_root not in resolved_target.parents:
+            return True
+    except (OSError, ValueError):
+        return True
+    return False
+
+
 class ScanBroker:
     """Thread-safe in-memory scan event queue with condition variable for SSE."""
 
@@ -53,7 +124,13 @@ class ScanBroker:
         self._events: List[Dict[str, Any]] = []
         self._max_events = max_events
 
-    def push(self, code: str, target: str = "auto", source: str = "phone") -> Dict[str, Any]:
+    def push(
+        self,
+        code: str,
+        target: str = "auto",
+        source: str = "phone",
+        cover_url: str = "",
+    ) -> Dict[str, Any]:
         with self._cond:
             self._seq += 1
             event = {
@@ -61,6 +138,7 @@ class ScanBroker:
                 "code": str(code).strip(),
                 "target": str(target or "auto").strip() or "auto",
                 "source": str(source or "phone").strip() or "phone",
+                "coverUrl": str(cover_url or "").strip(),
                 "ts": time.time(),
             }
             self._events.append(event)
@@ -83,10 +161,76 @@ class ScanBroker:
             return [e for e in self._events if e["seq"] > last_seq]
 
 
-def create_handler(root_dir: Path, broker: ScanBroker, open_library_url: str):
+def create_handler(
+    root_dir: Path,
+    broker: ScanBroker,
+    open_library_url: str,
+    env_vals: Optional[Dict[str, str]] = None,
+    cors_origin: str = "*",
+    db: Optional[LibraryDB] = None,
+    lan_scan_only: bool = False,
+    https_enabled: bool = False,
+):
+    public_env: Dict[str, str] = {}
+    source_env = env_vals or {}
+    for key in PUBLIC_ENV_ALLOWLIST:
+        val = os.environ.get(key)
+        if val is None:
+            val = source_env.get(key, "")
+        if val:
+            public_env[key] = val
+
+    def _is_truthy(val: Optional[str]) -> bool:
+        return str(val or "").strip().lower() in ("true", "1", "yes", "on")
+
+    auth_required = _is_truthy(public_env.get("AUTH_REQUIRED")) or _is_truthy(
+        public_env.get("SCANNER_AUTH_REQUIRED")
+    )
+    effective_lan_scan_only = lan_scan_only or _is_truthy(
+        os.environ.get("LAN_SCAN_ONLY") or source_env.get("LAN_SCAN_ONLY")
+    )
+
     class LibraryRequestHandler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(root_dir), **kwargs)
+
+        def _is_loopback_client(self) -> bool:
+            ip = (self.client_address[0] if self.client_address else "") or ""
+            return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+        def _is_lan_allowed(self, path: str) -> bool:
+            if not effective_lan_scan_only or self._is_loopback_client():
+                return True
+            if path in ("/scan", "/scanner.html", "/env.js", "/aclc-logo.png", "/api/health", "/api/scan/push"):
+                return True
+            if path.startswith("/css/") or path.startswith("/api/auth/"):
+                return True
+            return False
+
+        def _extract_auth_token(self) -> str:
+            auth_hdr = self.headers.get("Authorization") or ""
+            if auth_hdr.lower().startswith("bearer "):
+                return auth_hdr[7:].strip()
+            cookie_hdr = self.headers.get("Cookie") or ""
+            for part in cookie_hdr.split(";"):
+                part = part.strip()
+                if part.startswith("aclc_session="):
+                    return part.split("=", 1)[1].strip()
+            return ""
+
+        def _current_session(self) -> Optional[Dict[str, Any]]:
+            if not db:
+                return None
+            token = self._extract_auth_token()
+            return db.get_session(token) if token else None
+
+        def _require_auth(self) -> bool:
+            if not auth_required:
+                return True
+            if self._current_session():
+                return True
+            self._send_json({"ok": False, "error": "Unauthorized. Admin sign-in required."}, status=401)
+            return False
 
         def handle(self):
             try:
@@ -98,13 +242,21 @@ def create_handler(root_dir: Path, broker: ScanBroker, open_library_url: str):
             # Keep test output clean
             pass
 
-        def _send_json(self, payload: Dict[str, Any], status: int = 200) -> None:
+        def _send_json(
+            self,
+            payload: Dict[str, Any],
+            status: int = 200,
+            extra_headers: Optional[Dict[str, str]] = None,
+        ) -> None:
             body = json.dumps(payload).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Origin", cors_origin)
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for hk, hv in extra_headers.items():
+                    self.send_header(hk, hv)
             self.end_headers()
             self.wfile.write(body)
 
@@ -112,41 +264,117 @@ def create_handler(root_dir: Path, broker: ScanBroker, open_library_url: str):
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0:
                 return {}
+            if length > 10 * 1024 * 1024:
+                raise ValueError("Payload too large")
             raw = self.rfile.read(length)
             return json.loads(raw.decode("utf-8"))
 
         def do_OPTIONS(self) -> None:
             self.send_response(HTTPStatus.NO_CONTENT)
-            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Origin", cors_origin)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
             self.end_headers()
 
         def end_headers(self) -> None:
             if getattr(self, "_set_bridge_cookie", False):
-                self.send_header("Set-Cookie", "aclc_bridge=1; Path=/; SameSite=Lax")
+                secure_suffix = "; Secure" if https_enabled else ""
+                self.send_header("Set-Cookie", f"aclc_bridge=1; Path=/; SameSite=Lax{secure_suffix}")
                 self._set_bridge_cookie = False
             super().end_headers()
 
         def do_GET(self) -> None:
+            if _is_malformed_url(self.path):
+                return self._send_json({"ok": False, "error": "Bad request"}, status=400)
+            if _is_forbidden_path(self.path, root_dir):
+                return self._send_json({"ok": False, "error": "Forbidden"}, status=403)
+
             parsed = urlparse(self.path)
             path = parsed.path
+            if not self._is_lan_allowed(path):
+                return self._send_json({"ok": False, "error": "Forbidden"}, status=403)
+
+            if path == "/env.js":
+                payload = f"window.__ENV__ = Object.assign({{}}, window.__ENV__ || {{}}, {json.dumps(public_env)});\n"
+                body = payload.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Access-Control-Allow-Origin", cors_origin)
+                self.end_headers()
+                self.wfile.write(body)
+                return
 
             if path in ("/", "/aclc_college_ormoc_city_library_management_system.html"):
+                html_file = root_dir / "aclc_college_ormoc_city_library_management_system.html"
+                if html_file.exists():
+                    html_text = html_file.read_text(encoding="utf-8")
+                    html_text = html_text.replace(
+                        '<script defer src="./config/env.local.js"></script>',
+                        '<script defer src="/env.js"></script>',
+                    )
+                    body = html_text.encode("utf-8")
+                    self._set_bridge_cookie = True
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 self._set_bridge_cookie = True
                 if path == "/":
                     self.path = "/aclc_college_ormoc_city_library_management_system.html"
                 return super().do_GET()
 
             if path in ("/scan", "/scanner.html"):
+                scan_file = root_dir / "scanner.html"
+                if scan_file.exists():
+                    scan_text = scan_file.read_text(encoding="utf-8")
+                    scan_text = scan_text.replace(
+                        '<script defer src="./config/env.local.js"></script>',
+                        '<script defer src="/env.js"></script>',
+                    )
+                    body = scan_text.encode("utf-8")
+                    self._set_bridge_cookie = True
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 self._set_bridge_cookie = True
                 self.path = "/scanner.html"
                 return super().do_GET()
 
             if path == "/api/health":
-                return self._send_json({"ok": True, "ocr_available": is_ocr_available()})
+                return self._send_json(
+                    {
+                        "ok": True,
+                        "ocr_available": is_ocr_available(),
+                        "auth_required": auth_required,
+                        "db_ready": db is not None,
+                    }
+                )
+
+            if path == "/api/auth/me":
+                sess = self._current_session()
+                if auth_required and not sess:
+                    return self._send_json({"ok": False, "authenticated": False, "auth_required": True}, status=401)
+                return self._send_json(
+                    {
+                        "ok": True,
+                        "authenticated": bool(sess),
+                        "auth_required": auth_required,
+                        "admin": sess["admin"] if sess else None,
+                    }
+                )
 
             if path == "/api/scan/poll":
+                if not self._require_auth():
+                    return
                 qs = parse_qs(parsed.query)
                 try:
                     since = int(qs.get("since", ["0"])[0])
@@ -155,6 +383,8 @@ def create_handler(root_dir: Path, broker: ScanBroker, open_library_url: str):
                 return self._send_json(broker.since(since))
 
             if path == "/api/scan/stream":
+                if not self._require_auth():
+                    return
                 qs = parse_qs(parsed.query)
                 try:
                     last_seq = int(qs.get("since", ["0"])[0])
@@ -165,7 +395,7 @@ def create_handler(root_dir: Path, broker: ScanBroker, open_library_url: str):
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Connection", "keep-alive")
-                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Origin", cors_origin)
                 self.end_headers()
 
                 try:
@@ -218,13 +448,57 @@ def create_handler(root_dir: Path, broker: ScanBroker, open_library_url: str):
             return super().do_GET()
 
         def do_POST(self) -> None:
+            if _is_malformed_url(self.path):
+                return self._send_json({"ok": False, "error": "Bad request"}, status=400)
+            if _is_forbidden_path(self.path, root_dir):
+                return self._send_json({"ok": False, "error": "Forbidden"}, status=403)
+
             parsed = urlparse(self.path)
             path = parsed.path
+            if not self._is_lan_allowed(path):
+                return self._send_json({"ok": False, "error": "Forbidden"}, status=403)
 
-            if path == "/api/parse-id":
+            if path == "/api/auth/login":
                 try:
                     body = self._read_json_body()
-                except ValueError:
+                except (ValueError, UnicodeDecodeError):
+                    return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+
+                if not db:
+                    return self._send_json({"ok": False, "error": "Auth database unavailable."}, status=503)
+
+                email = str(body.get("email", "")).strip()
+                password = str(body.get("password", ""))
+                sess = db.authenticate_admin(email, password)
+                if not sess:
+                    return self._send_json({"ok": False, "error": "Invalid admin credentials."}, status=401)
+
+                secure_suffix = "; Secure" if https_enabled else ""
+                cookie_val = f"aclc_session={sess['token']}; Path=/; HttpOnly; SameSite=Lax{secure_suffix}"
+                return self._send_json(
+                    {"ok": True, "token": sess["token"], "admin": sess["admin"]},
+                    status=200,
+                    extra_headers={"Set-Cookie": cookie_val},
+                )
+
+            if path == "/api/auth/logout":
+                if db:
+                    token = self._extract_auth_token()
+                    if token:
+                        db.delete_session(token)
+                secure_suffix = "; Secure" if https_enabled else ""
+                return self._send_json(
+                    {"ok": True},
+                    status=200,
+                    extra_headers={"Set-Cookie": f"aclc_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure_suffix}"},
+                )
+
+            if path == "/api/parse-id":
+                if not self._require_auth():
+                    return
+                try:
+                    body = self._read_json_body()
+                except (ValueError, UnicodeDecodeError):
                     return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
 
                 if body.get("image_base64"):
@@ -238,20 +512,34 @@ def create_handler(root_dir: Path, broker: ScanBroker, open_library_url: str):
                 return self._send_json(result, status=status)
 
             if path == "/api/scan/push":
+                if not self._require_auth():
+                    return
                 try:
                     body = self._read_json_body()
-                except ValueError:
+                except (ValueError, UnicodeDecodeError):
                     return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
 
                 code = str(body.get("code", "")).strip()
                 if not code:
                     return self._send_json({"ok": False, "error": "Scanned code is required."}, status=400)
 
+                target = str(body.get("target", "auto"))
+                source = str(body.get("source", "phone"))
+                cover_url = str(body.get("coverUrl", body.get("cover_url", "")) or "")
                 event = broker.push(
                     code=code,
-                    target=str(body.get("target", "auto")),
-                    source=str(body.get("source", "phone")),
+                    target=target,
+                    source=source,
+                    cover_url=cover_url,
                 )
+                if db:
+                    db.record_scan_event(
+                        code=event["code"],
+                        target=event["target"],
+                        source=event["source"],
+                        cover_url=event.get("coverUrl", ""),
+                        ts=event["ts"],
+                    )
                 return self._send_json({"ok": True, "event": event})
 
             return self._send_json({"ok": False, "error": "Not found"}, status=404)
@@ -264,15 +552,162 @@ class LibraryHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def create_server(host: str = "0.0.0.0", port: int = 8765, root_dir: Path = ROOT_DIR) -> ThreadingHTTPServer:
+def detect_lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def ensure_self_signed_cert(cert_file: Path, key_file: Path, lan_ip: str = "127.0.0.1") -> None:
+    if cert_file.exists() and key_file.exists():
+        return
+    cert_file.parent.mkdir(parents=True, exist_ok=True)
+    key_file.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Try Python `cryptography` library first
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from cryptography.x509.oid import NameOID
+
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        subject = issuer = x509.Name(
+            [x509.NameAttribute(NameOID.COMMON_NAME, "ACLC Library Local HTTPS")]
+        )
+        san_entries: List[x509.GeneralName] = [
+            x509.DNSName("localhost"),
+            x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+        ]
+        if lan_ip and lan_ip != "127.0.0.1":
+            try:
+                san_entries.append(x509.IPAddress(ipaddress.ip_address(lan_ip)))
+            except ValueError:
+                pass
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(issuer)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(days=365))
+            .add_extension(x509.SubjectAlternativeName(san_entries), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        key_file.write_bytes(
+            key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.TraditionalOpenSSL,
+                encryption_algorithm=serialization.NoEncryption(),
+            )
+        )
+        cert_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        return
+    except ImportError:
+        pass
+
+    # 2. Fallback to OpenSSL CLI
+    openssl_bin = shutil.which("openssl")
+    if openssl_bin:
+        san = "DNS:localhost,IP:127.0.0.1"
+        if lan_ip and lan_ip != "127.0.0.1":
+            san += f",IP:{lan_ip}"
+        subprocess.run(
+            [
+                openssl_bin,
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                str(key_file),
+                "-out",
+                str(cert_file),
+                "-days",
+                "365",
+                "-subj",
+                "/CN=ACLC Library Local HTTPS",
+                "-addext",
+                f"subjectAltName={san}",
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+
+    raise RuntimeError(
+        "HTTPS requires either Python 'cryptography' package or 'openssl' CLI to generate a self-signed certificate."
+    )
+
+
+def create_server(
+    host: str = "0.0.0.0",
+    port: int = 8765,
+    root_dir: Path = ROOT_DIR,
+    lan_scan_only: bool = False,
+    https_enabled: bool = False,
+) -> ThreadingHTTPServer:
     env_vals = load_dotenv(root_dir / ".env")
     open_lib = os.environ.get("OPEN_LIBRARY_API_URL") or env_vals.get(
         "OPEN_LIBRARY_API_URL", "https://openlibrary.org/api/books"
     )
+    cors_origin = os.environ.get("CORS_ORIGIN") or env_vals.get("CORS_ORIGIN", "*")
+    db_path_str = os.environ.get("DB_PATH") or env_vals.get("DB_PATH") or str(root_dir / "db" / "library.db")
+    db = LibraryDB(Path(db_path_str), schema_path=root_dir / "db" / "schema.sql")
+
+    admin_email = os.environ.get("ADMIN_EMAIL") or env_vals.get("ADMIN_EMAIL", "")
+    admin_password = os.environ.get("ADMIN_PASSWORD") or env_vals.get("ADMIN_PASSWORD", "")
+    if admin_email and admin_password:
+        db.ensure_admin(admin_email, admin_password)
+
+    effective_https = https_enabled or (
+        str(os.environ.get("HTTPS_ENABLED") or env_vals.get("HTTPS_ENABLED", "")).strip().lower()
+        in ("true", "1", "yes", "on")
+    )
+
     broker = ScanBroker()
-    handler_cls = create_handler(root_dir, broker, open_lib)
+    handler_cls = create_handler(
+        root_dir,
+        broker,
+        open_lib,
+        env_vals=env_vals,
+        cors_origin=cors_origin,
+        db=db,
+        lan_scan_only=lan_scan_only,
+        https_enabled=effective_https,
+    )
     server = LibraryHTTPServer((host, port), handler_cls)
     server.daemon_threads = True
+    server.db = db  # type: ignore[attr-defined]
+    server.https_enabled = effective_https  # type: ignore[attr-defined]
+
+    if effective_https:
+        cert_str = os.environ.get("SSL_CERT_FILE") or env_vals.get("SSL_CERT_FILE") or str(root_dir / ".certs" / "cert.pem")
+        key_str = os.environ.get("SSL_KEY_FILE") or env_vals.get("SSL_KEY_FILE") or str(root_dir / ".certs" / "key.pem")
+        cert_file = Path(cert_str)
+        key_file = Path(key_str)
+        ensure_self_signed_cert(cert_file, key_file, lan_ip=detect_lan_ip())
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=str(cert_file), keyfile=str(key_file))
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+
     return server
 
 
@@ -284,12 +719,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="ACLC Library Productivity Server")
     parser.add_argument("--host", default=default_host)
     parser.add_argument("--port", type=int, default=default_port)
+    parser.add_argument("--lan-scan-only", action="store_true", help="Restrict non-loopback LAN clients to /scan only")
+    parser.add_argument("--https", action="store_true", help="Enable HTTPS with auto-generated self-signed certificate")
     args = parser.parse_args()
 
-    srv = create_server(host=args.host, port=args.port)
+    srv = create_server(host=args.host, port=args.port, lan_scan_only=args.lan_scan_only, https_enabled=args.https)
     actual_port = srv.server_address[1]
-    print(f"ACLC Library Server running at http://127.0.0.1:{actual_port}")
-    print(f"Mobile Scanner URL: http://127.0.0.1:{actual_port}/scan")
+    scheme = "https" if getattr(srv, "https_enabled", False) else "http"
+    print(f"ACLC Library Server running at {scheme}://127.0.0.1:{actual_port}")
+    print(f"Mobile Scanner URL: {scheme}://127.0.0.1:{actual_port}/scan")
+    if args.host in ("0.0.0.0", "::"):
+        lan_ip = detect_lan_ip()
+        print(f"LAN Mobile Scanner URL: {scheme}://{lan_ip}:{actual_port}/scan")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

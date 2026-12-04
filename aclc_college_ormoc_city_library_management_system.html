@@ -134,23 +134,26 @@
 
             <!-- Search Input -->
             <div id="searchWrap" class="flex-1 flex justify-end lg:justify-center lg:pl-[220px]">
-              <div class="w-full max-w-[340px] h-[40px] bg-white/95 backdrop-blur-sm border border-[#DCE4DF] rounded-full shadow-[0_2px_8px_rgba(10,59,30,0.08)] px-3.5 flex items-center gap-2.5 focus-within:bg-white focus-within:border-[#14532D] transition-colors">
-                <svg class="w-4 h-4 text-[#4B6353] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7.5" />
-                  <line x1="20" y1="20" x2="16.5" y2="16.5" />
-                </svg>
-                <input
-                  id="globalSearch"
-                  type="text"
-                  placeholder="Search books, borrowers, or status..."
-                  class="w-full bg-transparent text-[13px] text-[#111827] placeholder-[#6B7280] focus:outline-none"
-                />
-                <button id="clearSearchBtn" type="button" class="hidden text-[#6B7280] hover:text-[#111827] p-1" aria-label="Clear search">
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
+              <div class="relative w-full max-w-[340px]">
+                <div class="w-full h-[40px] bg-white/95 backdrop-blur-sm border border-[#DCE4DF] rounded-full shadow-[0_2px_8px_rgba(10,59,30,0.08)] px-3.5 flex items-center gap-2.5 focus-within:bg-white focus-within:border-[#14532D] transition-colors">
+                  <svg class="w-4 h-4 text-[#4B6353] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7.5" />
+                    <line x1="20" y1="20" x2="16.5" y2="16.5" />
                   </svg>
-                </button>
+                  <input
+                    id="globalSearch"
+                    type="text"
+                    placeholder="Search books, borrowers, or status..."
+                    class="w-full bg-transparent text-[13px] text-[#111827] placeholder-[#6B7280] focus:outline-none"
+                  />
+                  <button id="clearSearchBtn" type="button" class="hidden text-[#6B7280] hover:text-[#111827] p-1" aria-label="Clear search">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                  </button>
+                </div>
+                <div id="globalSearchDropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white border border-[#E5ECE7] rounded-[10px] shadow-lg z-40 max-h-[340px] overflow-y-auto divide-y divide-[#F1F5F2] text-[13px]"></div>
               </div>
             </div>
           </div>
@@ -213,6 +216,8 @@
                 <div class="p-1.5">
                   <button type="button" data-jump-nav="Settings" class="w-full text-left px-3 py-2 rounded-[6px] text-[#374151] hover:bg-[#F5F7F5] font-medium">Library Settings</button>
                   <button type="button" id="openCalendarFromProfile" class="w-full text-left px-3 py-2 rounded-[6px] text-[#374151] hover:bg-[#F5F7F5] font-medium">Academic Calendar</button>
+                  <div class="my-1 border-t border-[#EEF2EF]"></div>
+                  <button type="button" id="logoutBtn" class="w-full text-left px-3 py-2 rounded-[6px] text-[#B91C1C] hover:bg-[#FEF5F5] font-medium">Sign Out</button>
                 </div>
               </div>
             </div>
@@ -252,31 +257,31 @@
             <button type="button" data-kpi-nav="Books" class="px-5 py-4 text-left hover:bg-[#FAFBF9] transition-colors rounded-tl-[12px] lg:rounded-l-[12px]">
               <div class="text-[12px] font-medium text-[#6B7280]">Total Books</div>
               <div class="mt-1 flex items-baseline gap-2.5">
-                <span id="kpiTotalBooks" class="text-[26px] font-bold text-[#111827] tabular-nums leading-tight">12,846</span>
-                <span class="text-[12px] font-medium text-[#15803D] tabular-nums">+245 mo</span>
+                <span id="kpiTotalBooks" class="text-[26px] font-bold text-[#111827] tabular-nums leading-tight">0</span>
+                <span id="kpiTotalBooksMeta" class="text-[12px] font-medium text-[#15803D] tabular-nums"></span>
               </div>
             </button>
 
             <button type="button" data-kpi-nav="Members" class="px-5 py-4 text-left hover:bg-[#FAFBF9] transition-colors">
               <div class="text-[12px] font-medium text-[#6B7280]">Registered Members</div>
               <div class="mt-1 flex items-baseline gap-2.5">
-                <span id="kpiMembers" class="text-[26px] font-bold text-[#111827] tabular-nums leading-tight">2,486</span>
-                <span class="text-[12px] font-medium text-[#15803D] tabular-nums">+38 mo</span>
+                <span id="kpiMembers" class="text-[26px] font-bold text-[#111827] tabular-nums leading-tight">0</span>
+                <span id="kpiMembersMeta" class="text-[12px] font-medium text-[#15803D] tabular-nums"></span>
               </div>
             </button>
 
             <button type="button" data-kpi-nav="Circulation" class="px-5 py-4 text-left hover:bg-[#FAFBF9] transition-colors">
               <div class="text-[12px] font-medium text-[#6B7280]">Books Borrowed</div>
               <div class="mt-1 flex items-baseline gap-2.5">
-                <span id="kpiBorrowed" class="text-[26px] font-bold text-[#111827] tabular-nums leading-tight">756</span>
-                <span class="text-[12px] font-medium text-[#15803D] tabular-nums">+12%</span>
+                <span id="kpiBorrowed" class="text-[26px] font-bold text-[#111827] tabular-nums leading-tight">0</span>
+                <span id="kpiBorrowedMeta" class="text-[12px] font-medium text-[#15803D] tabular-nums"></span>
               </div>
             </button>
 
             <button id="kpiOverdueBtn" type="button" class="px-5 py-4 text-left hover:bg-[#FEF5F5] transition-colors rounded-br-[12px] lg:rounded-r-[12px]">
               <div class="text-[12px] font-medium text-[#6B7280]">Overdue</div>
               <div class="mt-1 flex items-baseline gap-2.5">
-                <span id="kpiOverdue" class="text-[26px] font-bold text-[#B91C1C] tabular-nums leading-tight">64</span>
+                <span id="kpiOverdue" class="text-[26px] font-bold text-[#B91C1C] tabular-nums leading-tight">0</span>
                 <span class="text-[12px] font-medium text-[#B91C1C]">View</span>
               </div>
             </button>
@@ -321,11 +326,16 @@
             </div>
 
             <div id="emptyBorrowedState" class="hidden py-12 px-5 text-center">
-              <p class="text-[14px] font-medium text-[#111827]">No matching borrowed books</p>
-              <p class="text-[13px] text-[#6B7280] mt-1">Adjust your search or switch back to all loans.</p>
-              <button id="emptyClearFilterBtn" type="button" class="tactile-secondary mt-4 min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] bg-white hover:bg-[#F5F7F5] text-[13px] font-medium text-[#14532D]">
-                Show all loans
-              </button>
+              <p id="emptyBorrowedTitle" class="text-[14px] font-medium text-[#111827]">Sorry, nothing added yet</p>
+              <p id="emptyBorrowedSubtitle" class="text-[13px] text-[#6B7280] mt-1">Import an Excel workbook or issue your first book.</p>
+              <div class="mt-4 flex flex-wrap justify-center gap-2.5">
+                <button id="emptyImportExcelBtn" type="button" class="tactile-secondary min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] bg-white hover:bg-[#F5F7F5] text-[13px] font-medium text-[#14532D]">
+                  Import Excel
+                </button>
+                <button id="emptyClearFilterBtn" type="button" class="tactile-secondary min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] bg-white hover:bg-[#F5F7F5] text-[13px] font-medium text-[#14532D]">
+                  Show all loans
+                </button>
+              </div>
             </div>
           </section>
         </div>
@@ -421,9 +431,15 @@
             <button type="button" id="lookupIsbnBtn" class="tactile-secondary min-h-[40px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5] whitespace-nowrap">Auto-Fill</button>
           </div>
         </div>
-        <div id="newBookCoverRow" class="hidden flex items-center gap-3 py-1">
-          <img id="newBookCoverPreview" src="" alt="" class="w-9 h-12 rounded-[4px] object-cover border border-[#E5ECE7]" />
-          <span id="newBookLookupSource" class="text-[12px] text-[#15803D] font-medium"></span>
+        <div class="flex items-center justify-between gap-3 py-1">
+          <div id="newBookCoverRow" class="hidden flex items-center gap-3">
+            <img id="newBookCoverPreview" src="" alt="" class="w-9 h-12 rounded-[4px] object-cover border border-[#E5ECE7]" />
+            <span id="newBookLookupSource" class="text-[12px] text-[#15803D] font-medium"></span>
+          </div>
+          <label for="newBookCoverInput" class="tactile-secondary inline-flex items-center min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5] cursor-pointer ml-auto">
+            Snap / Upload Cover
+            <input id="newBookCoverInput" type="file" accept="image/*" capture="environment" class="sr-only" />
+          </label>
         </div>
         <div>
           <label for="newBookTitle" class="block font-medium text-[#374151] mb-1">Title</label>
@@ -461,6 +477,15 @@
         </button>
       </div>
       <form id="editBookForm" class="mt-4 space-y-3.5 text-[13px]">
+        <div class="flex items-center gap-3">
+          <img id="editBookCoverPreview" src="./covers/cover-1.webp" alt="" class="w-9 h-12 rounded-[4px] object-cover border border-[#E5ECE7] shrink-0" />
+          <input id="editBookCoverUrl" type="text" placeholder="Cover photo URL or upload" class="flex-1 h-[38px] border border-[#DCE4DF] rounded-[8px] px-2.5 text-[12px] focus:outline-none focus:border-[#14532D]" />
+          <label for="editBookCoverInput" class="tactile-secondary inline-flex items-center min-h-[38px] px-2.5 rounded-[8px] border border-[#DCE4DF] text-[12px] font-medium text-[#374151] hover:bg-[#F5F7F5] cursor-pointer shrink-0">
+            Photo
+            <input id="editBookCoverInput" type="file" accept="image/*" capture="environment" class="sr-only" />
+          </label>
+          <button type="button" id="removeEditBookCoverBtn" class="hidden text-[12px] font-medium text-[#B91C1C] hover:underline shrink-0">Clear</button>
+        </div>
         <div>
           <label for="editBookTitle" class="block font-medium text-[#374151] mb-1">Title</label>
           <input id="editBookTitle" type="text" required class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
@@ -485,7 +510,7 @@
         </div>
         <div class="pt-2 flex justify-end gap-2.5">
           <button type="button" data-close-modal="editBookModal" class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#DCE4DF] text-[#374151] font-medium hover:bg-[#F5F7F5]">Cancel</button>
-          <button type="submit" class="tactile-btn min-h-[44px] px-5 rounded-[8px] bg-[#0E4623] text-white font-semibold">Save Changes</button>
+          <button type="submit" id="saveEditBookBtn" class="tactile-btn min-h-[44px] px-5 rounded-[8px] bg-[#0E4623] text-white font-semibold">Save Changes</button>
         </div>
       </form>
     </div>
@@ -577,7 +602,7 @@
         </div>
         <div class="pt-2 flex justify-end gap-2.5">
           <button type="button" data-close-modal="editMemberModal" class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#DCE4DF] text-[#374151] font-medium hover:bg-[#F5F7F5]">Cancel</button>
-          <button type="submit" class="tactile-btn min-h-[44px] px-5 rounded-[8px] bg-[#0E4623] text-white font-semibold">Save Changes</button>
+          <button type="submit" id="saveEditMemberBtn" class="tactile-btn min-h-[44px] px-5 rounded-[8px] bg-[#0E4623] text-white font-semibold">Save Changes</button>
         </div>
       </form>
     </div>
@@ -642,7 +667,7 @@
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
         </button>
       </div>
-      <div class="p-6 divide-y divide-[#F1F5F2] overflow-y-auto flex-1 text-[13px]">
+      <div id="calendarDrawerBody" class="p-6 divide-y divide-[#F1F5F2] overflow-y-auto flex-1 text-[13px]">
         <div class="py-3 first:pt-0 flex items-center justify-between">
           <div>
             <div class="font-semibold text-[#111827]">Start of Enrollment</div>
@@ -774,11 +799,66 @@
       </div>
       <div class="mt-4 space-y-3 text-[13px]">
         <textarea id="overdueNoticesPreview" rows="9" readonly class="w-full bg-[#FAFBF9] border border-[#DCE4DF] rounded-[8px] p-3 text-[12.5px] font-mono text-[#1F2937] focus:outline-none"></textarea>
-        <div class="flex justify-end gap-2.5">
+        <div class="flex flex-wrap justify-end gap-2.5">
+          <button type="button" id="printOverdueStatementBtn" class="tactile-secondary min-h-[42px] px-4 rounded-[8px] border border-[#DCE4DF] text-[#374151] font-medium hover:bg-[#F5F7F5]">Print Statement</button>
           <button type="button" id="downloadOverdueCsvBtn" class="tactile-secondary min-h-[42px] px-4 rounded-[8px] border border-[#DCE4DF] text-[#374151] font-medium hover:bg-[#F5F7F5]">Download CSV</button>
           <button type="button" id="copyOverdueNoticesBtn" class="tactile-btn min-h-[42px] px-5 rounded-[8px] bg-[#0E4623] text-white font-semibold">Copy Notices</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 14. Excel (.xls) Import / Export Modal -->
+  <div id="excelImportExportModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" aria-hidden="true">
+    <div class="modal-panel bg-white rounded-[12px] border border-[#E5ECE7] shadow-xl w-full max-w-[480px] p-6">
+      <div class="flex items-center justify-between pb-3 border-b border-[#EEF2EF]">
+        <h3 class="text-[16px] font-semibold text-[#111827]">Excel (.xls) Sync</h3>
+        <button type="button" data-close-modal="excelImportExportModal" class="min-w-[40px] min-h-[40px] -mr-2 flex items-center justify-center rounded-[8px] text-[#6B7280] hover:bg-[#F5F7F5] hover:text-[#111827]" aria-label="Close">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+        </button>
+      </div>
+      <div class="mt-4 space-y-4 text-[13px]">
+        <div class="flex items-center justify-between gap-3 pb-4 border-b border-[#EEF2EF]">
+          <div>
+            <div class="font-medium text-[#111827]">Export Library Workbook</div>
+            <div class="text-[12px] text-[#6B7280]">Books, Members, Loans, and Academic Calendar</div>
+          </div>
+          <button type="button" id="exportExcelBtn" class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#DCE4DF] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Export .xls</button>
+        </div>
+
+        <div class="space-y-3">
+          <label for="importExcelFileInput" class="flex flex-col items-center justify-center gap-1.5 border border-dashed border-[#CBD5CF] rounded-[10px] py-5 px-4 bg-[#FAFBF9] hover:bg-[#F3F6F4] cursor-pointer text-center">
+            <span class="font-medium text-[#111827]">Select SpreadsheetML (.xls) file</span>
+            <span id="importExcelFileName" class="text-[12px] text-[#6B7280]">New vs. duplicate records are previewed before saving</span>
+            <input id="importExcelFileInput" type="file" accept=".xls,.xml" class="sr-only" />
+          </label>
+          <div id="excelImportPreviewBox" class="hidden border border-[#E5ECE7] rounded-[8px] p-3.5 bg-[#FAFBF9] text-[12.5px] space-y-1.5"></div>
+          <div class="flex items-center justify-between gap-2.5 pt-1">
+            <button type="button" id="revertExcelImportBtn" class="hidden tactile-secondary min-h-[44px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[#B91C1C] font-medium hover:bg-[#FEF5F5]">Revert Import</button>
+            <button type="button" id="commitExcelImportBtn" disabled class="tactile-btn min-h-[44px] px-5 rounded-[8px] bg-[#0E4623] text-white font-semibold opacity-50 cursor-not-allowed ml-auto">Commit Import</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 15. Admin Sign-In Gate Modal -->
+  <div id="authGateModal" data-lock-modal="true" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" aria-hidden="true">
+    <div class="modal-panel bg-white rounded-[12px] border border-[#E5ECE7] shadow-xl w-full max-w-[380px] p-6">
+      <h3 class="text-[17px] font-semibold text-[#111827]">Librarian Sign-In</h3>
+      <p class="text-[12.5px] text-[#6B7280] mt-1">Sign in with your admin credentials to access the library workspace.</p>
+      <form id="authGateForm" class="mt-4 space-y-3.5 text-[13px]">
+        <div>
+          <label for="authGateEmail" class="block font-medium text-[#374151] mb-1">Admin Email</label>
+          <input id="authGateEmail" type="email" required placeholder="librarian@aclc.edu.ph" class="w-full h-[42px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <div>
+          <label for="authGatePassword" class="block font-medium text-[#374151] mb-1">Password</label>
+          <input id="authGatePassword" type="password" required class="w-full h-[42px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <p id="authGateError" class="hidden text-[12px] text-[#B91C1C]"></p>
+        <button type="submit" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0E4623] text-white font-semibold">Sign In</button>
+      </form>
     </div>
   </div>
 
@@ -794,6 +874,8 @@
   <script defer src="./js/core/animations.js"></script>
   <script defer src="./js/core/ui.js"></script>
   <script defer src="./js/services/libraryService.js"></script>
+  <script defer src="./js/services/excelService.js"></script>
+  <script defer src="./js/services/documents.js"></script>
   <script defer src="./js/services/idParser.js"></script>
   <script defer src="./js/services/scannerBridge.js"></script>
   <script defer src="./js/panels/dashboard.js"></script>

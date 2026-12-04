@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
   <link rel="stylesheet" href="./css/tokens.css" />
   <link rel="stylesheet" href="./css/base.css" />
   <link rel="stylesheet" href="./css/components.css" />
@@ -26,62 +27,99 @@
   </header>
 
   <main class="flex-1 w-full max-w-[460px] mx-auto px-4 py-5 space-y-5">
-    <!-- Target Selector -->
-    <section>
-      <label class="block text-[12px] font-medium text-[#6B7280] mb-2">Send scanned code to</label>
-      <div id="targetTabs" class="grid grid-cols-3 gap-1.5 bg-[#E5ECE7]/70 p-1 rounded-[10px]" role="tablist">
-        <button type="button" data-target="auto" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium bg-white text-[#111827] shadow-sm">Auto</button>
-        <button type="button" data-target="addBook" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Add Book</button>
-        <button type="button" data-target="issueBook" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Issue Book</button>
-        <button type="button" data-target="returnBook" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Return</button>
-        <button type="button" data-target="clearance" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Clearance</button>
-        <button type="button" data-target="search" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Search</button>
-      </div>
-    </section>
-
-    <!-- Camera Preview -->
-    <section class="bg-white border border-[#E5ECE7] rounded-[12px] overflow-hidden">
-      <div class="relative bg-[#111827] aspect-[4/3] flex items-center justify-center">
-        <video id="cameraVideo" class="w-full h-full object-cover hidden" playsinline muted></video>
-        <div id="cameraPlaceholder" class="text-center px-6 text-[#D1D5DB]">
-          <svg class="w-9 h-9 mx-auto mb-2 text-[#A7C4B2]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-            <line x1="7" y1="12" x2="17" y2="12" />
-          </svg>
-          <p id="cameraStatusText" class="text-[13px] font-medium">Tap Start Camera to scan QR or ISBN barcodes</p>
-        </div>
-      </div>
-      <div class="px-4 py-3 border-t border-[#EEF2EF] flex items-center justify-between gap-3">
-        <button id="toggleCameraBtn" type="button" class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#DCE4DF] text-[13px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
-          Start Camera
-        </button>
-        <span id="lastScanBadge" class="text-[12px] text-[#6B7280] tabular-nums truncate">No scans yet</span>
-      </div>
-    </section>
-
-    <!-- Manual / Direct Code Entry -->
-    <form id="manualScanForm" class="space-y-3">
+    <!-- Admin Sign-In Gate (shown only when server requires admin auth) -->
+    <section id="scannerAuthGate" class="hidden bg-white border border-[#E5ECE7] rounded-[12px] p-6 space-y-4">
       <div>
-        <label for="manualCodeInput" class="block text-[12.5px] font-medium text-[#374151] mb-1.5">Barcode, ISBN, or Student ID</label>
-        <input id="manualCodeInput" type="text" required placeholder="978-0-13-235088-4 or 2025-0142" class="w-full h-[46px] bg-white border border-[#DCE4DF] rounded-[8px] px-3.5 text-[14px] tabular-nums focus:outline-none focus:border-[#14532D]" />
+        <h2 class="text-[17px] font-semibold text-[#111827]">Admin Sign-In Required</h2>
+        <p class="text-[12.5px] text-[#6B7280] mt-1">Sign in with your librarian admin credentials to use the wireless scanner.</p>
       </div>
-      <button type="submit" class="tactile-btn w-full min-h-[46px] rounded-[8px] bg-[#0E4623] text-white text-[14px] font-semibold">
-        Send Scan
-      </button>
-    </form>
+      <form id="scannerAuthForm" class="space-y-3.5 text-[13px]">
+        <div>
+          <label for="scannerAuthEmail" class="block font-medium text-[#374151] mb-1">Admin Email</label>
+          <input id="scannerAuthEmail" type="email" required placeholder="librarian@aclc.edu.ph" class="w-full h-[44px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <div>
+          <label for="scannerAuthPassword" class="block font-medium text-[#374151] mb-1">Password</label>
+          <input id="scannerAuthPassword" type="password" required class="w-full h-[44px] border border-[#DCE4DF] rounded-[8px] px-3 focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <p id="scannerAuthError" class="hidden text-[12px] text-[#B91C1C]"></p>
+        <button type="submit" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0E4623] text-white text-[14px] font-semibold">
+          Sign In
+        </button>
+      </form>
+    </section>
 
-    <!-- Quick Test Presets -->
-    <details class="text-[12.5px] text-[#6B7280]">
-      <summary class="cursor-pointer font-medium text-[#374151] py-1">Quick test codes</summary>
-      <div class="mt-2 flex flex-wrap gap-2">
-        <button type="button" data-quick-code="978-0-13-235088-4" class="min-h-[36px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[#111827] tabular-nums">ISBN 978-0-13-235088-4</button>
-        <button type="button" data-quick-code="2025-0142" class="min-h-[36px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[#111827] tabular-nums">ID 2025-0142</button>
-        <button type="button" data-quick-code="Reyes, Shane L." class="min-h-[36px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[#111827]">Overdue Member</button>
-      </div>
-    </details>
+    <div id="scannerWorkspace" class="space-y-5">
+      <!-- Target Selector -->
+      <section>
+        <label class="block text-[12px] font-medium text-[#6B7280] mb-2">Send scanned code to</label>
+        <div id="targetTabs" class="grid grid-cols-3 gap-1.5 bg-[#E5ECE7]/70 p-1 rounded-[10px]" role="tablist">
+          <button type="button" data-target="auto" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium bg-white text-[#111827] shadow-sm">Auto</button>
+          <button type="button" data-target="addBook" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Add Book</button>
+          <button type="button" data-target="issueBook" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Issue Book</button>
+          <button type="button" data-target="returnBook" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Return</button>
+          <button type="button" data-target="clearance" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Clearance</button>
+          <button type="button" data-target="search" class="target-tab min-h-[38px] rounded-[7px] text-[12.5px] font-medium text-[#4B5563]">Search</button>
+        </div>
+      </section>
+
+      <!-- Camera Preview -->
+      <section class="bg-white border border-[#E5ECE7] rounded-[12px] overflow-hidden">
+        <div class="relative bg-[#111827] aspect-[4/3] flex items-center justify-center">
+          <video id="cameraVideo" class="w-full h-full object-cover hidden" playsinline muted autoplay></video>
+          <div id="cameraPlaceholder" class="text-center px-6 text-[#D1D5DB]">
+            <svg class="w-9 h-9 mx-auto mb-2 text-[#A7C4B2]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+              <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+              <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+              <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+              <line x1="7" y1="12" x2="17" y2="12" />
+            </svg>
+            <p id="cameraStatusText" class="text-[13px] font-medium">Tap Start Camera to scan QR or ISBN barcodes</p>
+          </div>
+        </div>
+        <div class="px-4 py-3 border-t border-[#EEF2EF] flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2">
+            <button id="toggleCameraBtn" type="button" class="tactile-secondary min-h-[44px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[13px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+              Start Camera
+            </button>
+            <label for="snapBarcodeInput" class="tactile-secondary inline-flex items-center min-h-[44px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[13px] font-medium text-[#374151] hover:bg-[#F5F7F5] cursor-pointer">
+              Snap Barcode
+              <input id="snapBarcodeInput" type="file" accept="image/*" capture="environment" class="sr-only" />
+            </label>
+          </div>
+          <span id="lastScanBadge" class="text-[12px] text-[#6B7280] tabular-nums truncate">No scans yet</span>
+        </div>
+      </section>
+
+      <!-- Manual / Direct Code Entry & Optional Cover Photo -->
+      <form id="manualScanForm" class="space-y-3">
+        <div>
+          <label for="manualCodeInput" class="block text-[12.5px] font-medium text-[#374151] mb-1.5">Barcode, ISBN, or Student ID</label>
+          <input id="manualCodeInput" type="text" required placeholder="978-0-13-235088-4 or 2025-0142" class="w-full h-[46px] bg-white border border-[#DCE4DF] rounded-[8px] px-3.5 text-[14px] tabular-nums focus:outline-none focus:border-[#14532D]" />
+        </div>
+        <div class="flex items-center justify-between gap-3">
+          <label for="scannerCoverInput" class="tactile-secondary inline-flex items-center min-h-[40px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5] cursor-pointer">
+            Attach Cover Photo
+            <input id="scannerCoverInput" type="file" accept="image/*" capture="environment" class="sr-only" />
+          </label>
+          <span id="scannerCoverStatus" class="text-[12px] text-[#6B7280] truncate">Optional for Add Book</span>
+        </div>
+        <button type="submit" class="tactile-btn w-full min-h-[46px] rounded-[8px] bg-[#0E4623] text-white text-[14px] font-semibold">
+          Send Scan
+        </button>
+      </form>
+
+      <!-- Quick Test Presets -->
+      <details class="text-[12.5px] text-[#6B7280]">
+        <summary class="cursor-pointer font-medium text-[#374151] py-1">Quick test codes</summary>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button type="button" data-quick-code="978-0-13-235088-4" class="min-h-[36px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[#111827] tabular-nums">ISBN 978-0-13-235088-4</button>
+          <button type="button" data-quick-code="2025-0142" class="min-h-[36px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[#111827] tabular-nums">ID 2025-0142</button>
+          <button type="button" data-quick-code="Reyes, Shane L." class="min-h-[36px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[#111827]">Overdue Member</button>
+        </div>
+      </details>
+    </div>
   </main>
 
   <div id="toast" class="toast-el fixed bottom-5 right-5 z-50 bg-[#0A3B1E] text-white text-[13px] font-medium px-4 py-2.5 rounded-[8px] shadow-lg" role="status" aria-live="polite"></div>
@@ -92,19 +130,57 @@
     (function () {
       'use strict';
 
+      const AUTH_TOKEN_KEY = 'aclc_library_auth_token';
       let selectedTarget = 'auto';
       let stream = null;
       let scanLoopId = null;
       let lastSentCode = '';
       let lastSentAt = 0;
+      let pendingCoverUrl = '';
 
       const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('aclc_library_scanner') : null;
+
+      function getToken() {
+        try { return sessionStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch (_) { return ''; }
+      }
+
+      function setToken(token) {
+        try {
+          if (token) sessionStorage.setItem(AUTH_TOKEN_KEY, token);
+          else sessionStorage.removeItem(AUTH_TOKEN_KEY);
+        } catch (_) {}
+      }
 
       function showToast(msg) {
         const el = document.getElementById('toast');
         el.textContent = msg;
         el.classList.add('is-visible');
         setTimeout(() => el.classList.remove('is-visible'), 2200);
+      }
+
+      function compressImageFile(file, maxWidth = 240, maxHeight = 320, quality = 0.78) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Read failed'));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Invalid image'));
+            img.onload = () => {
+              const ratio = Math.min(maxWidth / (img.width || maxWidth), maxHeight / (img.height || maxHeight), 1);
+              const w = Math.max(1, Math.round((img.width || maxWidth) * ratio));
+              const h = Math.max(1, Math.round((img.height || maxHeight) * ratio));
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) { resolve(String(reader.result || '')); return; }
+              ctx.drawImage(img, 0, 0, w, h);
+              resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.src = String(reader.result || '');
+          };
+          reader.readAsDataURL(file);
+        });
       }
 
       async function pushScan(code) {
@@ -115,7 +191,7 @@
         lastSentCode = clean;
         lastSentAt = now;
 
-        const payload = { code: clean, target: selectedTarget, source: 'phone', localId: now };
+        const payload = { code: clean, target: selectedTarget, source: 'phone', coverUrl: pendingCoverUrl, localId: now };
 
         if (channel) {
           try { channel.postMessage(payload); } catch (_) {}
@@ -129,11 +205,20 @@
         const hasBridge = Boolean(cfgUrl) || /(?:^|;\s*)aclc_bridge=1(?:;|$)/.test(document.cookie || '');
         if (base && hasBridge) {
           try {
+            const token = getToken();
+            const headers = { 'Content-Type': 'application/json' };
+            if (token) headers.Authorization = `Bearer ${token}`;
             const res = await fetch(`${base}/api/scan/push`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ code: clean, target: selectedTarget, source: 'phone' }),
+              headers,
+              body: JSON.stringify({ code: clean, target: selectedTarget, source: 'phone', coverUrl: pendingCoverUrl }),
             });
+            if (res.status === 401) {
+              document.getElementById('scannerAuthGate').classList.remove('hidden');
+              document.getElementById('scannerWorkspace').classList.add('hidden');
+              showToast('Admin sign-in required');
+              return;
+            }
             if (res.ok) {
               document.getElementById('connStatus').textContent = 'Sent';
             }
@@ -142,11 +227,119 @@
           }
         }
 
+        pendingCoverUrl = '';
+        const coverStatus = document.getElementById('scannerCoverStatus');
+        if (coverStatus) coverStatus.textContent = 'Optional for Add Book';
         document.getElementById('lastScanBadge').textContent = `Sent: ${clean}`;
         showToast(`Sent "${clean}"`);
       }
 
+      async function checkAuthGate() {
+        if (!/^https?:$/.test(window.location.protocol)) return;
+        try {
+          const token = getToken();
+          const headers = token ? { Authorization: `Bearer ${token}` } : {};
+          const res = await fetch('/api/auth/me', { headers });
+          if (res.status === 401) {
+            document.getElementById('scannerAuthGate').classList.remove('hidden');
+            document.getElementById('scannerWorkspace').classList.add('hidden');
+          }
+        } catch (_) {
+          // Offline/local fallback
+        }
+      }
+
       document.addEventListener('DOMContentLoaded', () => {
+        checkAuthGate();
+
+        const authForm = document.getElementById('scannerAuthForm');
+        if (authForm) {
+          authForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('scannerAuthEmail').value.trim();
+            const password = document.getElementById('scannerAuthPassword').value;
+            const errEl = document.getElementById('scannerAuthError');
+            errEl.classList.add('hidden');
+            try {
+              const res = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password }),
+              });
+              const data = await res.json();
+              if (!res.ok || !data.ok) {
+                errEl.textContent = data.error || 'Invalid credentials';
+                errEl.classList.remove('hidden');
+                return;
+              }
+              if (data.token) setToken(data.token);
+              document.getElementById('scannerAuthGate').classList.add('hidden');
+              document.getElementById('scannerWorkspace').classList.remove('hidden');
+              showToast('Signed in');
+            } catch (_) {
+              errEl.textContent = 'Server unreachable';
+              errEl.classList.remove('hidden');
+            }
+          });
+        }
+
+        const coverInput = document.getElementById('scannerCoverInput');
+        if (coverInput) {
+          coverInput.addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            try {
+              pendingCoverUrl = await compressImageFile(file);
+              document.getElementById('scannerCoverStatus').textContent = 'Cover photo attached';
+              showToast('Cover photo ready');
+            } catch (_) {
+              showToast('Could not read cover photo');
+            }
+            e.target.value = '';
+          });
+        }
+
+        const snapBarcodeInput = document.getElementById('snapBarcodeInput');
+        if (snapBarcodeInput) {
+          snapBarcodeInput.addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            try {
+              if ('BarcodeDetector' in window) {
+                try {
+                  const detector = new window.BarcodeDetector();
+                  const bitmap = await createImageBitmap(file);
+                  const codes = await detector.detect(bitmap);
+                  if (codes && codes.length > 0 && codes[0].rawValue) {
+                    pushScan(codes[0].rawValue);
+                    e.target.value = '';
+                    return;
+                  }
+                } catch (_) {}
+              }
+              if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
+                const reader = new window.ZXing.BrowserMultiFormatReader();
+                const objUrl = URL.createObjectURL(file);
+                try {
+                  const result = await reader.decodeFromImageUrl(objUrl);
+                  if (result && result.getText && result.getText()) {
+                    pushScan(result.getText());
+                    e.target.value = '';
+                    return;
+                  }
+                } finally {
+                  URL.revokeObjectURL(objUrl);
+                  reader.reset();
+                }
+              }
+              showToast('No barcode detected in photo — try better lighting or enter code manually');
+            } catch (_) {
+              showToast('Could not detect barcode — try closer focus or enter code manually');
+            }
+            e.target.value = '';
+          });
+        }
+
         document.querySelectorAll('.target-tab').forEach((btn) => {
           btn.addEventListener('click', () => {
             selectedTarget = btn.getAttribute('data-target');
@@ -176,30 +369,55 @@
         const video = document.getElementById('cameraVideo');
         const placeholder = document.getElementById('cameraPlaceholder');
         const statusText = document.getElementById('cameraStatusText');
+        let zxingReader = null;
 
         async function stopCamera() {
           if (scanLoopId) cancelAnimationFrame(scanLoopId);
           scanLoopId = null;
+          if (zxingReader) {
+            try { zxingReader.reset(); } catch (_) {}
+            zxingReader = null;
+          }
           if (stream) {
             stream.getTracks().forEach((t) => t.stop());
             stream = null;
           }
+          video.srcObject = null;
           video.classList.add('hidden');
           placeholder.classList.remove('hidden');
           toggleBtn.textContent = 'Start Camera';
         }
 
         toggleBtn.addEventListener('click', async () => {
-          if (stream) {
+          if (stream || zxingReader) {
             await stopCamera();
             return;
           }
           if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            statusText.textContent = 'Camera unavailable in this browser. Use manual entry below.';
+            statusText.textContent = 'Camera requires HTTPS or localhost. Use Snap Barcode or manual entry.';
             return;
           }
           try {
-            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+            if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
+              zxingReader = new window.ZXing.BrowserMultiFormatReader();
+              video.classList.remove('hidden');
+              placeholder.classList.add('hidden');
+              toggleBtn.textContent = 'Stop Camera';
+              document.getElementById('connStatus').textContent = 'Scanning';
+              await zxingReader.decodeFromConstraints(
+                { video: { facingMode: { ideal: 'environment' } } },
+                video,
+                (result) => {
+                  if (result && result.getText) {
+                    const code = result.getText();
+                    if (code) pushScan(code);
+                  }
+                }
+              );
+              return;
+            }
+
+            stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
             video.srcObject = stream;
             await video.play();
             video.classList.remove('hidden');
@@ -207,25 +425,26 @@
             toggleBtn.textContent = 'Stop Camera';
 
             if ('BarcodeDetector' in window) {
-              const detector = new window.BarcodeDetector({
-                formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a'],
-              });
+              const detector = new window.BarcodeDetector();
               const tick = async () => {
                 if (!stream) return;
-                try {
-                  const codes = await detector.detect(video);
-                  if (codes && codes.length > 0 && codes[0].rawValue) {
-                    pushScan(codes[0].rawValue);
-                  }
-                } catch (_) {}
+                if (video.readyState >= 2) {
+                  try {
+                    const codes = await detector.detect(video);
+                    if (codes && codes.length > 0 && codes[0].rawValue) {
+                      pushScan(codes[0].rawValue);
+                    }
+                  } catch (_) {}
+                }
                 scanLoopId = requestAnimationFrame(tick);
               };
               scanLoopId = requestAnimationFrame(tick);
             } else {
-              showToast('Camera active; enter code manually if BarcodeDetector is unsupported');
+              showToast('Camera active; barcode decoder unavailable offline');
             }
           } catch (_) {
-            statusText.textContent = 'Camera permission denied or unavailable. Use manual entry below.';
+            await stopCamera();
+            statusText.textContent = 'Camera permission denied or unavailable. Use Snap Barcode or manual entry.';
           }
         });
       });

@@ -50,23 +50,36 @@
 
     if (filtered.length === 0) {
       tbody.innerHTML = '';
+      const emptyTitle = document.getElementById('emptyBorrowedTitle');
+      const emptySub = document.getElementById('emptyBorrowedSubtitle');
+      const emptyImport = document.getElementById('emptyImportExcelBtn');
+      const emptyClear = document.getElementById('emptyClearFilterBtn');
+      const isCleanSlate = s.borrowedBooks.length === 0 && !q && !uiState.showOverdueOnly;
+      if (emptyTitle) emptyTitle.textContent = isCleanSlate ? 'Sorry, nothing added yet' : 'No matching borrowed books';
+      if (emptySub) emptySub.textContent = isCleanSlate ? 'Import an Excel workbook or issue your first book.' : 'Adjust your search or switch back to all loans.';
+      if (emptyImport) emptyImport.classList.toggle('hidden', !isCleanSlate);
+      if (emptyClear) emptyClear.classList.toggle('hidden', isCleanSlate);
       empty.classList.remove('hidden');
       return;
     }
 
     empty.classList.add('hidden');
+    const svc = root.ACLCLibrary.service;
     tbody.innerHTML = filtered
       .map(({ item, idx }) => {
         const pillClass =
           item.status === 'Overdue'
             ? 'bg-[#FDE8E8] text-[#B91C1C]'
             : 'bg-[#E6F4EA] text-[#166534]';
+        const cover = svc && svc.resolveBookCover
+          ? svc.resolveBookCover(s, item.title, item.coverIndex, item.coverUrl)
+          : { coverIndex: item.coverIndex, coverUrl: item.coverUrl };
 
         return `
           <tr data-loan-idx="${idx}" class="stagger-target hover:bg-[#F9FBFA] transition-colors cursor-pointer">
             <td class="py-3 pl-5 pr-3">
               <div class="flex items-center gap-3">
-                ${ui.createBookCover(item.coverIndex)}
+                ${ui.createBookCover(cover.coverIndex, cover.coverUrl)}
                 <span class="font-medium text-[#111827] leading-snug">${ui.escapeHtml(item.title)}</span>
               </div>
             </td>
@@ -91,7 +104,7 @@
   }
 
   function openLoanDetail(idx) {
-    const { state, ui } = root.ACLCLibrary;
+    const { state, ui, service, documents } = root.ACLCLibrary;
     const s = state.get();
     const item = s.borrowedBooks[idx];
     if (!item) return;
@@ -101,16 +114,23 @@
       item.status === 'Overdue' ? 'bg-[#FDE8E8] text-[#B91C1C]' : 'bg-[#E6F4EA] text-[#166534]';
 
     const toggleLabel = item.status === 'Overdue' ? 'Mark On-Time' : 'Mark Overdue';
+    const cover = service && service.resolveBookCover
+      ? service.resolveBookCover(s, item.title, item.coverIndex, item.coverUrl)
+      : { coverIndex: item.coverIndex, coverUrl: item.coverUrl };
 
     document.getElementById('loanDetailBody').innerHTML = `
       <div class="flex items-start gap-3.5 pb-4 border-b border-[#EEF2EF]">
-        ${ui.createBookCover(item.coverIndex)}
+        ${ui.createBookCover(cover.coverIndex, cover.coverUrl)}
         <div>
           <div class="text-[15px] font-semibold text-[#111827] leading-snug">${ui.escapeHtml(item.title)}</div>
           <span class="inline-block mt-2 rounded-full px-2.5 py-1 text-[12px] font-medium leading-none ${pillClass}">${ui.escapeHtml(item.status)}</span>
         </div>
       </div>
       <div class="divide-y divide-[#F1F5F2]">
+        <div class="py-3 flex justify-between gap-4">
+          <span class="text-[#6B7280]">Receipt No.</span>
+          <span class="font-medium text-[#111827] tabular-nums">${ui.escapeHtml(item.receiptNo || item.id || '—')}</span>
+        </div>
         <div class="py-3 flex justify-between gap-4">
           <span class="text-[#6B7280]">Borrower</span>
           <span class="font-medium text-[#111827] text-right">${ui.escapeHtml(item.borrower)}</span>
@@ -130,6 +150,9 @@
         </button>
         <button type="button" id="drawerToggleOverdueBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5]">
           ${toggleLabel}
+        </button>
+        <button type="button" id="drawerPrintReceiptBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5]">
+          Print Receipt
         </button>
       </div>
     `;
@@ -159,6 +182,13 @@
         ui.showToast(`Marked as ${res.data.status}`);
       }
     });
+
+    const printReceiptBtn = document.getElementById('drawerPrintReceiptBtn');
+    if (printReceiptBtn && documents) {
+      printReceiptBtn.addEventListener('click', () => {
+        documents.printDocument(documents.generateBorrowingReceiptHtml(item));
+      });
+    }
 
     ui.openModal('loanDetailDrawer');
   }

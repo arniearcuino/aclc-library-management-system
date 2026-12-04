@@ -5,7 +5,7 @@
   'use strict';
 
   function renderNotificationsPopover() {
-    const { state, ui } = root.ACLCLibrary;
+    const { state, ui, panels } = root.ACLCLibrary;
     const s = state.get();
     const listEl = document.getElementById('notifList');
     const dotEl = document.getElementById('notifDot');
@@ -14,16 +14,57 @@
     const unreadCount = s.notifications.filter((n) => !n.read).length;
     dotEl.classList.toggle('hidden', unreadCount === 0);
 
+    if (s.notifications.length === 0) {
+      listEl.innerHTML = `<div class="px-4 py-4 text-[12.5px] text-[#6B7280]">No notifications.</div>`;
+      return;
+    }
+
     listEl.innerHTML = s.notifications
       .map(
-        (n) => `
-      <div class="px-4 py-3 hover:bg-[#F9FBFA] ${n.read ? 'opacity-60' : ''}">
+        (n, idx) => `
+      <button type="button" data-notif-idx="${idx}" class="w-full text-left px-4 py-3 hover:bg-[#F9FBFA] transition-colors ${n.read ? 'opacity-60' : ''}">
         <p class="font-medium text-[#111827]">${ui.escapeHtml(n.title)}</p>
         <p class="text-[12px] text-[#6B7280] mt-0.5">${ui.escapeHtml(n.detail)}</p>
-      </div>
+      </button>
     `
       )
       .join('');
+
+    listEl.querySelectorAll('[data-notif-idx]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.getAttribute('data-notif-idx'));
+        const notif = s.notifications[idx];
+        if (!notif) return;
+        notif.read = true;
+        state.commit();
+        renderNotificationsPopover();
+        const notifDropdown = document.getElementById('notifDropdown');
+        if (notifDropdown) notifDropdown.classList.add('hidden');
+
+        const nav = notif.nav || 'Dashboard';
+        switchNav(nav);
+
+        if (notif.recordId) {
+          if (nav === 'Circulation') {
+            const loanIdx = s.borrowedBooks.findIndex((l) => l.id === notif.recordId);
+            if (loanIdx >= 0) panels.dashboard.openLoanDetail(loanIdx);
+            else ui.showToast('Record no longer exists');
+          } else if (nav === 'Books') {
+            const book = s.catalogTitles.find((b) => b.id === notif.recordId);
+            if (book) panels.books.openEditBookModal(book.id);
+            else ui.showToast('Record no longer exists');
+          } else if (nav === 'Members') {
+            const mem = s.memberList.find((m) => m.id === notif.recordId);
+            if (mem) panels.members.openEditMemberModal(mem.id);
+            else ui.showToast('Record no longer exists');
+          } else if (nav === 'Reservations') {
+            const res = s.reservations.find((r) => r.id === notif.recordId);
+            if (!res) ui.showToast('Record no longer exists');
+          }
+        }
+      });
+    });
   }
 
   function refreshDatalists() {
@@ -120,28 +161,123 @@
     }
   }
 
+  function renderAcademicCalendar() {
+    const { state, ui } = root.ACLCLibrary;
+    const body = document.getElementById('calendarDrawerBody');
+    if (!body) return;
+    const events = state.get().academicCalendar || [];
+    if (events.length === 0) {
+      body.innerHTML = `<p class="py-4 text-[12.5px] text-[#6B7280]">No calendar events scheduled.</p>`;
+      return;
+    }
+    body.innerHTML = events
+      .map(
+        (ev, idx) => `
+      <div class="py-3 ${idx === 0 ? 'first:pt-0' : ''} ${idx === events.length - 1 ? 'last:pb-0' : ''} flex items-center justify-between gap-3">
+        <div>
+          <div class="font-semibold text-[#111827]">${ui.escapeHtml(ev.title)}</div>
+          <div class="text-[12px] text-[#6B7280]">${ui.escapeHtml(ev.detail || '')}</div>
+        </div>
+        <span class="text-[12.5px] font-medium text-[#14532D] tabular-nums shrink-0">${ui.escapeHtml(ev.dateRange)}</span>
+      </div>
+    `
+      )
+      .join('');
+  }
+
   function init() {
-    const { state, ui, service, panels, animate } = root.ACLCLibrary;
+    const { state, ui, service, panels, animate, db } = root.ACLCLibrary;
     state.init();
     ui.syncKpis();
     panels.dashboard.render();
     renderNotificationsPopover();
     refreshDatalists();
+    renderAcademicCalendar();
 
     const searchInput = document.getElementById('globalSearch');
     const clearSearchBtn = document.getElementById('clearSearchBtn');
+    const searchDropdown = document.getElementById('globalSearchDropdown');
+
+    function renderGlobalSearchDropdown(rawQuery) {
+      if (!searchDropdown) return;
+      const q = String(rawQuery || '').trim().toLowerCase();
+      if (!q) {
+        searchDropdown.classList.add('hidden');
+        searchDropdown.innerHTML = '';
+        return;
+      }
+      const s = state.get();
+      const hits = [];
+
+      (s.catalogTitles || []).forEach((b) => {
+        if (b.title.toLowerCase().includes(q) || (b.author || '').toLowerCase().includes(q) || (b.isbn || '').toLowerCase().includes(q)) {
+          hits.push({ type: 'Book', nav: 'Books', id: b.id, title: b.title, sub: b.isbn || b.author || '' });
+        }
+      });
+      (s.memberList || []).forEach((m) => {
+        if (m.name.toLowerCase().includes(q) || (m.studentId || '').toLowerCase().includes(q) || (m.dept || '').toLowerCase().includes(q)) {
+          hits.push({ type: 'Member', nav: 'Members', id: m.id, title: m.name, sub: [m.studentId, m.dept].filter(Boolean).join(' · ') });
+        }
+      });
+      (s.borrowedBooks || []).forEach((l, idx) => {
+        if (l.title.toLowerCase().includes(q) || l.borrower.toLowerCase().includes(q) || l.status.toLowerCase().includes(q)) {
+          hits.push({ type: 'Loan', nav: 'Circulation', idx, title: l.title, sub: `${l.borrower} · ${l.status}` });
+        }
+      });
+      (s.reservations || []).forEach((r) => {
+        if (r.title.toLowerCase().includes(q) || r.requester.toLowerCase().includes(q)) {
+          hits.push({ type: 'Reservation', nav: 'Reservations', id: r.id, title: r.title, sub: `${r.requester} · ${r.status}` });
+        }
+      });
+
+      const limited = hits.slice(0, 8);
+      if (limited.length === 0) {
+        searchDropdown.innerHTML = `<div class="px-3.5 py-3 text-[12.5px] text-[#6B7280]">No matching records across panels</div>`;
+        searchDropdown.classList.remove('hidden');
+        return;
+      }
+
+      searchDropdown.innerHTML = limited
+        .map(
+          (h, i) => `
+        <button type="button" data-gs-hit="${i}" class="w-full text-left px-3.5 py-2.5 hover:bg-[#F9FBFA] flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="font-medium text-[#111827] truncate">${ui.escapeHtml(h.title)}</div>
+            <div class="text-[12px] text-[#6B7280] truncate">${ui.escapeHtml(h.sub)}</div>
+          </div>
+          <span class="text-[11.5px] font-medium px-2 py-0.5 rounded-full bg-[#EEF2EF] text-[#14532D] shrink-0">${ui.escapeHtml(h.type)}</span>
+        </button>
+      `
+        )
+        .join('');
+      searchDropdown.classList.remove('hidden');
+
+      searchDropdown.querySelectorAll('[data-gs-hit]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const hit = limited[Number(btn.getAttribute('data-gs-hit'))];
+          if (!hit) return;
+          searchDropdown.classList.add('hidden');
+          switchNav(hit.nav);
+          if (hit.type === 'Book') panels.books.openEditBookModal(hit.id);
+          else if (hit.type === 'Member') panels.members.openEditMemberModal(hit.id);
+          else if (hit.type === 'Loan') panels.dashboard.openLoanDetail(hit.idx);
+        });
+      });
+    }
 
     searchInput.addEventListener('input', (e) => {
       const val = e.target.value;
       clearSearchBtn.classList.toggle('hidden', val.length === 0);
       state.setUi({ searchQuery: val });
-      if (state.getUi().activeView !== 'Dashboard') switchNav('Dashboard');
-      else panels.dashboard.render();
+      if (state.getUi().activeView === 'Dashboard') panels.dashboard.render();
+      renderGlobalSearchDropdown(val);
     });
 
     clearSearchBtn.addEventListener('click', () => {
       searchInput.value = '';
       clearSearchBtn.classList.add('hidden');
+      if (searchDropdown) searchDropdown.classList.add('hidden');
       state.setUi({ searchQuery: '' });
       panels.dashboard.render();
       searchInput.focus();
@@ -150,6 +286,7 @@
     const resetDashboardFilters = () => {
       searchInput.value = '';
       clearSearchBtn.classList.add('hidden');
+      if (searchDropdown) searchDropdown.classList.add('hidden');
       state.setUi({ showOverdueOnly: false, searchQuery: '' });
       panels.dashboard.render();
     };
@@ -175,6 +312,10 @@
 
     document.getElementById('viewAllBorrowedBtn').addEventListener('click', resetDashboardFilters);
     document.getElementById('emptyClearFilterBtn').addEventListener('click', resetDashboardFilters);
+    const emptyImportBtn = document.getElementById('emptyImportExcelBtn');
+    if (emptyImportBtn) {
+      emptyImportBtn.addEventListener('click', () => openExcelModal());
+    }
 
     // Drawer Return Action
     document.getElementById('drawerReturnBtn').addEventListener('click', () => {
@@ -253,9 +394,27 @@
       ui.openModal('calendarDrawer');
     });
 
+    const logoutBtn = document.getElementById('logoutBtn');
+    if (logoutBtn) {
+      logoutBtn.addEventListener('click', async () => {
+        profileDropdown.classList.add('hidden');
+        try {
+          await fetch('/api/auth/logout', { method: 'POST' });
+        } catch (_) {
+          // Ignore offline logout error
+        }
+        if (db && db.setAuthToken) db.setAuthToken('');
+        const errEl = document.getElementById('authGateError');
+        if (errEl) errEl.classList.add('hidden');
+        ui.openModal('authGateModal');
+        ui.showToast('Signed out');
+      });
+    }
+
     document.addEventListener('click', () => {
       notifDropdown.classList.add('hidden');
       profileDropdown.classList.add('hidden');
+      if (searchDropdown) searchDropdown.classList.add('hidden');
     });
 
     // Global Modals & Drawers Triggers
@@ -290,15 +449,21 @@
 
     document.querySelectorAll('.modal-backdrop').forEach((overlay) => {
       overlay.addEventListener('click', (e) => {
-        if (e.target === overlay) ui.closeModal(overlay.id);
+        if (e.target === overlay && !overlay.hasAttribute('data-lock-modal')) {
+          ui.closeModal(overlay.id);
+        }
       });
     });
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        ui.closeAllModals();
+        const authModal = document.getElementById('authGateModal');
+        if (!authModal || !authModal.classList.contains('is-open')) {
+          ui.closeAllModals();
+        }
         notifDropdown.classList.add('hidden');
         profileDropdown.classList.add('hidden');
+        if (searchDropdown) searchDropdown.classList.add('hidden');
       }
     });
 
@@ -340,6 +505,9 @@
     });
 
     // 3. Add Book
+    let pendingCoverIndex = null;
+    let pendingCoverUrl = '';
+
     document.getElementById('addBookForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const res = service.addBook({
@@ -349,12 +517,14 @@
         category: document.getElementById('newBookCategory').value,
         copies: document.getElementById('newBookCopies').value,
         coverIndex: pendingCoverIndex,
+        coverUrl: pendingCoverUrl,
       });
       if (!res.ok) {
         ui.showToast(res.error);
         return;
       }
       pendingCoverIndex = null;
+      pendingCoverUrl = '';
       const coverRow = document.getElementById('newBookCoverRow');
       if (coverRow) coverRow.classList.add('hidden');
       ui.syncKpis();
@@ -365,8 +535,77 @@
       ui.showToast(`Added ${res.data.copies} ${res.data.copies === 1 ? 'copy' : 'copies'} of "${res.data.title}"`);
     });
 
-    // 4. Edit Book
-    document.getElementById('editBookForm').addEventListener('submit', (e) => {
+    const newBookCoverInput = document.getElementById('newBookCoverInput');
+    if (newBookCoverInput) {
+      newBookCoverInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const dataUrl = await ui.compressImageToDataUrl(file);
+          pendingCoverUrl = dataUrl;
+          const coverRow = document.getElementById('newBookCoverRow');
+          const coverImg = document.getElementById('newBookCoverPreview');
+          const sourceEl = document.getElementById('newBookLookupSource');
+          if (coverRow && coverImg && sourceEl) {
+            coverImg.src = dataUrl;
+            sourceEl.textContent = 'Custom cover photo';
+            coverRow.classList.remove('hidden');
+          }
+          ui.showToast('Book cover photo attached');
+        } catch (_) {
+          ui.showToast('Could not read cover image');
+        }
+        e.target.value = '';
+      });
+    }
+
+    // 4. Edit Book (with bindDirtySave & cover photo)
+    const editBookForm = document.getElementById('editBookForm');
+    const saveEditBookBtn = document.getElementById('saveEditBookBtn');
+    const editBookDirty = ui.bindDirtySave(editBookForm, saveEditBookBtn);
+    root.ACLCLibrary.refreshEditBookDirty = () => editBookDirty.refresh();
+
+    const editBookCoverInput = document.getElementById('editBookCoverInput');
+    const editBookCoverUrl = document.getElementById('editBookCoverUrl');
+    const editBookCoverPreview = document.getElementById('editBookCoverPreview');
+    const removeEditBookCoverBtn = document.getElementById('removeEditBookCoverBtn');
+
+    if (editBookCoverUrl && editBookCoverPreview) {
+      editBookCoverUrl.addEventListener('input', () => {
+        const safe = ui.sanitizeImageUrl(editBookCoverUrl.value);
+        if (safe) editBookCoverPreview.src = safe;
+        if (removeEditBookCoverBtn) removeEditBookCoverBtn.classList.toggle('hidden', !safe);
+      });
+    }
+
+    if (editBookCoverInput) {
+      editBookCoverInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const dataUrl = await ui.compressImageToDataUrl(file);
+          if (editBookCoverUrl) {
+            editBookCoverUrl.value = dataUrl;
+            editBookCoverUrl.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          ui.showToast('Book cover photo updated');
+        } catch (_) {
+          ui.showToast('Could not read cover image');
+        }
+        e.target.value = '';
+      });
+    }
+
+    if (removeEditBookCoverBtn && editBookCoverUrl) {
+      removeEditBookCoverBtn.addEventListener('click', () => {
+        editBookCoverUrl.value = '';
+        if (editBookCoverPreview) editBookCoverPreview.src = './covers/cover-1.webp';
+        removeEditBookCoverBtn.classList.add('hidden');
+        editBookCoverUrl.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    editBookForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const id = state.getUi().editingBookId;
       const res = service.updateBook(id, {
@@ -375,6 +614,7 @@
         isbn: document.getElementById('editBookIsbn').value,
         category: document.getElementById('editBookCategory').value,
         copies: document.getElementById('editBookCopies').value,
+        coverUrl: editBookCoverUrl ? editBookCoverUrl.value : undefined,
       });
       if (!res.ok) {
         ui.showToast(res.error);
@@ -382,7 +622,9 @@
       }
       ui.syncKpis();
       renderActivePanel();
+      panels.dashboard.render();
       refreshDatalists();
+      editBookDirty.refresh();
       ui.closeModal('editBookModal');
       ui.showToast(`Updated "${res.data.title}"`);
     });
@@ -407,8 +649,13 @@
       ui.showToast(`Registered ${res.data.name}`);
     });
 
-    // 6. Edit Member
-    document.getElementById('editMemberForm').addEventListener('submit', (e) => {
+    // 6. Edit Member (with bindDirtySave)
+    const editMemberForm = document.getElementById('editMemberForm');
+    const saveEditMemberBtn = document.getElementById('saveEditMemberBtn');
+    const editMemberDirty = ui.bindDirtySave(editMemberForm, saveEditMemberBtn);
+    root.ACLCLibrary.refreshEditMemberDirty = () => editMemberDirty.refresh();
+
+    editMemberForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const id = state.getUi().editingMemberId;
       const res = service.updateMember(id, {
@@ -423,6 +670,7 @@
       }
       renderActivePanel();
       refreshDatalists();
+      editMemberDirty.refresh();
       ui.closeModal('editMemberModal');
       ui.showToast(`Updated ${res.data.name}`);
     });
@@ -470,7 +718,6 @@
 
     // ==================== 5 PRODUCTIVITY FEATURES ====================
     // A. ISBN Auto-Fill (Add Book)
-    let pendingCoverIndex = null;
     async function handleIsbnAutofill(rawIsbn) {
       const isbnVal = (rawIsbn ?? document.getElementById('newBookIsbn').value).trim();
       if (!isbnVal) {
@@ -488,7 +735,7 @@
       const sourceEl = document.getElementById('newBookLookupSource');
 
       if (!res.ok) {
-        if (coverRow) coverRow.classList.add('hidden');
+        if (coverRow && !pendingCoverUrl) coverRow.classList.add('hidden');
         ui.showToast(res.error);
         return;
       }
@@ -498,10 +745,13 @@
       if (d.author) document.getElementById('newBookAuthor').value = d.author;
       if (d.category) document.getElementById('newBookCategory').value = d.category;
       pendingCoverIndex = d.coverIndex || null;
+      if (d.coverUrl && !pendingCoverUrl) {
+        pendingCoverUrl = d.coverUrl;
+      }
 
       if (coverRow && coverImg && sourceEl) {
         const fallbackCover = `./covers/cover-${(((Number(d.coverIndex) || 1) - 1) % 10) + 1}.webp`;
-        coverImg.src = d.coverUrl || fallbackCover;
+        coverImg.src = pendingCoverUrl || d.coverUrl || fallbackCover;
         sourceEl.textContent = `Auto-filled (${d.source})`;
         coverRow.classList.remove('hidden');
       }
@@ -631,7 +881,7 @@
           <div class="flex items-center justify-between gap-3">
             <div>
               <div class="font-semibold text-[#111827]">${ui.escapeHtml(d.displayName)}</div>
-              <div class="text-[12px] text-[#6B7280] tabular-nums">${ui.escapeHtml([d.studentId, d.dept].filter(Boolean).join(' · ') || 'Library Record')}</div>
+              <div class="text-[12px] text-[#6B7280] tabular-nums">${ui.escapeHtml([d.studentId, d.dept, `${d.examPeriod || 'Midterm'} Exam`].filter(Boolean).join(' · '))}</div>
             </div>
             <span id="clearanceStatusBadge" class="rounded-full px-3 py-1 text-[12px] font-semibold ${badgeClass}">${ui.escapeHtml(d.status)}</span>
           </div>
@@ -650,8 +900,21 @@
             </div>
           </div>
           ${loansHtml}
+          <div class="mt-3 pt-3 border-t border-[#EEF2EF] flex justify-end">
+            <button type="button" id="printClearanceSlipBtn" class="tactile-secondary min-h-[38px] px-3.5 rounded-[8px] border border-[#DCE4DF] bg-white text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+              Print Clearance Slip
+            </button>
+          </div>
         </div>
       `;
+
+      const printSlipBtn = document.getElementById('printClearanceSlipBtn');
+      if (printSlipBtn && root.ACLCLibrary.documents) {
+        printSlipBtn.addEventListener('click', () => {
+          const docs = root.ACLCLibrary.documents;
+          docs.printDocument(docs.generateClearanceSlipHtml(d));
+        });
+      }
     }
 
     function openClearanceModal(initialQuery = '') {
@@ -721,6 +984,16 @@
       });
     }
 
+    const printOverdueStatementBtn = document.getElementById('printOverdueStatementBtn');
+    if (printOverdueStatementBtn) {
+      printOverdueStatementBtn.addEventListener('click', () => {
+        const docs = root.ACLCLibrary.documents;
+        if (!docs) return;
+        const exportData = lastOverdueExport || service.generateOverdueNotices();
+        docs.printDocument(docs.generateOverdueStatementHtml(exportData));
+      });
+    }
+
     // E. Phone-as-Wireless-Scanner Bridge
     function resolveTarget(explicitTarget) {
       if (explicitTarget && explicitTarget !== 'auto') return explicitTarget;
@@ -741,6 +1014,20 @@
 
       const target = resolveTarget(ev.target);
       if (target === 'addBook') {
+        if (ev.coverUrl) {
+          const safeCover = ui.sanitizeImageUrl(ev.coverUrl);
+          if (safeCover) {
+            pendingCoverUrl = safeCover;
+            const coverRow = document.getElementById('newBookCoverRow');
+            const coverImg = document.getElementById('newBookCoverPreview');
+            const sourceEl = document.getElementById('newBookLookupSource');
+            if (coverRow && coverImg && sourceEl) {
+              coverImg.src = safeCover;
+              sourceEl.textContent = 'Scanned cover photo';
+              coverRow.classList.remove('hidden');
+            }
+          }
+        }
         ui.openModal('addBookModal');
         document.getElementById('newBookIsbn').value = code;
         handleIsbnAutofill(code);
@@ -883,8 +1170,179 @@
       });
     });
 
+    // F. Excel (.xls) Import / Export
+    let pendingExcelXml = '';
+    function syncRevertButton() {
+      const revertBtn = document.getElementById('revertExcelImportBtn');
+      if (!revertBtn || !root.ACLCLibrary.excel) return;
+      revertBtn.classList.toggle('hidden', !root.ACLCLibrary.excel.canRevertImport());
+    }
+
+    function openExcelModal() {
+      pendingExcelXml = '';
+      const previewBox = document.getElementById('excelImportPreviewBox');
+      const commitBtn = document.getElementById('commitExcelImportBtn');
+      const fileLabel = document.getElementById('importExcelFileName');
+      if (previewBox) previewBox.classList.add('hidden');
+      if (fileLabel) fileLabel.textContent = 'New vs. duplicate records are previewed before saving';
+      if (commitBtn) {
+        commitBtn.disabled = true;
+        commitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+      }
+      syncRevertButton();
+      ui.openModal('excelImportExportModal');
+    }
+
+    const exportExcelBtn = document.getElementById('exportExcelBtn');
+    if (exportExcelBtn && root.ACLCLibrary.excel) {
+      exportExcelBtn.addEventListener('click', () => {
+        const xml = root.ACLCLibrary.excel.exportWorkbookXml();
+        const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'aclc-library-workbook.xls';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        ui.showToast('Exported aclc-library-workbook.xls');
+      });
+    }
+
+    const importExcelInput = document.getElementById('importExcelFileInput');
+    if (importExcelInput && root.ACLCLibrary.excel) {
+      importExcelInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const fileLabel = document.getElementById('importExcelFileName');
+        if (fileLabel) fileLabel.textContent = file.name;
+
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = String(reader.result || '');
+          const preview = root.ACLCLibrary.excel.previewImport(text);
+          const previewBox = document.getElementById('excelImportPreviewBox');
+          const commitBtn = document.getElementById('commitExcelImportBtn');
+          if (!preview.ok) {
+            pendingExcelXml = '';
+            if (previewBox) {
+              previewBox.innerHTML = `<p class="text-[#B91C1C]">${ui.escapeHtml(preview.error)}</p>`;
+              previewBox.classList.remove('hidden');
+            }
+            if (commitBtn) {
+              commitBtn.disabled = true;
+              commitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+            return;
+          }
+          pendingExcelXml = text;
+          const sm = preview.summary;
+          if (previewBox) {
+            previewBox.innerHTML = `
+              <div class="font-medium text-[#111827] mb-1">Import Preview (${preview.totalNew} new · ${preview.totalDuplicates} duplicates skipped)</div>
+              <div class="grid grid-cols-2 gap-1.5 text-[#374151] tabular-nums">
+                <div>Books: <strong>${sm.books.newCount}</strong> new / ${sm.books.duplicateCount} dup</div>
+                <div>Members: <strong>${sm.members.newCount}</strong> new / ${sm.members.duplicateCount} dup</div>
+                <div>Loans: <strong>${sm.loans.newCount}</strong> new / ${sm.loans.duplicateCount} dup</div>
+                <div>Calendar: <strong>${sm.calendar.newCount}</strong> new / ${sm.calendar.duplicateCount} dup</div>
+              </div>
+            `;
+            previewBox.classList.remove('hidden');
+          }
+          if (commitBtn) {
+            const canCommit = preview.totalNew > 0;
+            commitBtn.disabled = !canCommit;
+            commitBtn.classList.toggle('opacity-50', !canCommit);
+            commitBtn.classList.toggle('cursor-not-allowed', !canCommit);
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+    }
+
+    const commitExcelBtn = document.getElementById('commitExcelImportBtn');
+    if (commitExcelBtn && root.ACLCLibrary.excel) {
+      commitExcelBtn.addEventListener('click', () => {
+        if (!pendingExcelXml) return;
+        const res = root.ACLCLibrary.excel.commitImport(pendingExcelXml);
+        if (!res.ok) {
+          ui.showToast(res.error || 'Import failed');
+          return;
+        }
+        pendingExcelXml = '';
+        ui.syncKpis();
+        renderActivePanel();
+        panels.dashboard.render();
+        refreshDatalists();
+        renderAcademicCalendar();
+        syncRevertButton();
+        ui.closeModal('excelImportExportModal');
+        ui.showToast(`Imported ${res.imported} records (${res.skippedDuplicates} duplicates skipped)`);
+      });
+    }
+
+    const revertExcelBtn = document.getElementById('revertExcelImportBtn');
+    if (revertExcelBtn && root.ACLCLibrary.excel) {
+      revertExcelBtn.addEventListener('click', () => {
+        const res = root.ACLCLibrary.excel.revertLastImport();
+        if (!res.ok) {
+          ui.showToast(res.error);
+          return;
+        }
+        ui.syncKpis();
+        renderActivePanel();
+        panels.dashboard.render();
+        refreshDatalists();
+        renderAcademicCalendar();
+        syncRevertButton();
+        ui.closeModal('excelImportExportModal');
+        ui.showToast('Reverted last Excel import');
+      });
+    }
+
+    // G. Optional Auth Gate (when AUTH_REQUIRED=true)
+    if (db && db.isAuthRequired && db.isAuthRequired() && !db.getAuthToken()) {
+      ui.openModal('authGateModal');
+    }
+    const authGateForm = document.getElementById('authGateForm');
+    if (authGateForm) {
+      authGateForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('authGateEmail').value.trim();
+        const password = document.getElementById('authGatePassword').value;
+        const errEl = document.getElementById('authGateError');
+        if (errEl) errEl.classList.add('hidden');
+        try {
+          const resp = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok) {
+            if (errEl) {
+              errEl.textContent = data.error || 'Sign-in failed';
+              errEl.classList.remove('hidden');
+            }
+            return;
+          }
+          if (db && data.token) db.setAuthToken(data.token);
+          ui.closeModal('authGateModal');
+          ui.showToast('Signed in');
+        } catch (_) {
+          if (errEl) {
+            errEl.textContent = 'Authentication server unreachable';
+            errEl.classList.remove('hidden');
+          }
+        }
+      });
+    }
+
     root.ACLCLibrary.openClearanceModal = openClearanceModal;
     root.ACLCLibrary.openOverdueNoticesModal = openOverdueNoticesModal;
+    root.ACLCLibrary.openExcelModal = openExcelModal;
   }
 
   root.ACLCLibrary = root.ACLCLibrary || {};

@@ -47,6 +47,18 @@ def run_tests():
         page.evaluate("localStorage.clear()")
         page.reload(wait_until="networkidle")
 
+        # 0. Zero-Population Clean Slate Check
+        expect(page.locator("#kpiTotalBooks")).to_have_text("0")
+        expect(page.locator("#borrowedTableBody tr")).to_have_count(0)
+        assert page.locator("#emptyBorrowedState").is_visible()
+        assert "Sorry, nothing added yet" in page.locator("#emptyBorrowedTitle").inner_text()
+
+        # Populate sample data via Settings -> Reset Sample Data for full CRUD & workflow verification
+        page.click("button[data-nav='Settings']")
+        page.click("#settingsPolicyForm details summary")
+        page.click("#resetDemoDataBtn")
+        page.click("button[data-nav='Dashboard']")
+
         # 1. Dashboard KPIs & Table
         expect(page.locator("#kpiTotalBooks")).to_have_text("12,846")
         expect(page.locator("#borrowedTableBody tr")).to_have_count(5)
@@ -57,7 +69,11 @@ def run_tests():
         page.click("#tabAllLoans")
         assert page.locator("#borrowedTableBody tr").count() == 5
 
-        # Search + Empty state + Clear
+        # Cross-panel global search dropdown + Escape + Clear
+        page.fill("#globalSearch", "Database Systems")
+        assert page.locator("#globalSearchDropdown").is_visible()
+        page.keyboard.press("Escape")
+        assert not page.locator("#globalSearchDropdown").is_visible()
         page.fill("#globalSearch", "NON_EXISTENT_BOOK_XYZ")
         assert page.locator("#emptyBorrowedState").is_visible()
         page.click("#emptyClearFilterBtn")
@@ -87,6 +103,7 @@ def run_tests():
         # 5. Topbar Popovers & Calendar Drawer
         page.click("#openCalendarBtn")
         assert page.locator("#calendarDrawer").evaluate("el => el.classList.contains('is-open')")
+        assert "Start of Enrollment" in page.locator("#calendarDrawerBody").inner_text()
         page.keyboard.press("Escape")
         assert not page.locator("#calendarDrawer").evaluate("el => el.classList.contains('is-open')")
 
@@ -101,7 +118,7 @@ def run_tests():
         assert page.locator("#calendarDrawer").evaluate("el => el.classList.contains('is-open')")
         page.keyboard.press("Escape")
 
-        # 6. Books Panel CRUD (Add, Edit, Issue, Delete)
+        # 6. Books Panel CRUD (Add, 3-state sort, Edit with dirty-save & custom coverUrl, Delete)
         page.click("button[data-nav='Books']")
         assert page.locator("#pageTitle").inner_text() == "Books"
         page.click("#panelAddBookBtn")
@@ -114,13 +131,26 @@ def run_tests():
         assert page.locator("#booksTableBody tr").count() == 6
         assert page.locator("#kpiTotalBooks").inner_text() == "12,850"
 
-        # Edit Book
+        # 3-state column sorting (Asc -> Desc -> Reset)
+        page.click("[data-books-sort='title']")
+        assert "↑" in page.locator("[data-books-sort='title']").inner_text()
+        page.click("[data-books-sort='title']")
+        assert "↓" in page.locator("[data-books-sort='title']").inner_text()
+        page.click("[data-books-sort='title']")
+
+        # Edit Book (verify dirty-save disabled initially, enabled on edit, and custom coverUrl renders in thumbnail)
         page.locator("[data-edit-book]").first.click()
+        assert page.locator("#saveEditBookBtn").is_disabled()
+        custom_cover = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        page.fill("#editBookCoverUrl", custom_cover)
         page.fill("#editBookTitle", "Clean Code (Updated)")
         page.fill("#editBookCopies", "6")
+        assert not page.locator("#saveEditBookBtn").is_disabled()
         page.click("#editBookForm button[type='submit']")
         assert "Clean Code (Updated)" in page.locator("#booksTableBody").inner_text()
         assert page.locator("#kpiTotalBooks").inner_text() == "12,852"
+        first_img_src = page.locator("#booksTableBody tr").first.locator("img").get_attribute("src")
+        assert first_img_src == custom_cover
 
         # Delete Book
         page.locator("[data-delete-book]").first.click()
@@ -128,7 +158,7 @@ def run_tests():
         assert page.locator("#booksTableBody tr").count() == 5
         assert page.locator("#kpiTotalBooks").inner_text() == "12,846"
 
-        # 7. Members Panel CRUD (Add, Edit, Filter, Delete)
+        # 7. Members Panel CRUD (Add, Edit with dirty-save, Delete)
         page.click("button[data-nav='Members']")
         assert page.locator("#pageTitle").inner_text() == "Members"
         page.click("#panelAddMemberBtn")
@@ -139,7 +169,9 @@ def run_tests():
         assert page.locator("#membersTableBody tr").count() == 6
 
         page.locator("[data-edit-member]").first.click()
+        assert page.locator("#saveEditMemberBtn").is_disabled()
         page.fill("#editMemberName", "Bautista, Mark L.")
+        assert not page.locator("#saveEditMemberBtn").is_disabled()
         page.click("#editMemberForm button[type='submit']")
         assert "Bautista, Mark L." in page.locator("#membersTableBody").inner_text()
 
@@ -177,10 +209,12 @@ def run_tests():
         download = download_info.value
         assert download.suggested_filename == "aclc-library-circulation.csv"
 
-        # 11. Settings Panel (Save Policy + Reset Sample Data)
+        # 11. Settings Panel (Dirty Save Policy + Reset Sample Data + Danger Zone)
         page.click("button[data-nav='Settings']")
         assert page.locator("#pageTitle").inner_text() == "Settings"
+        assert page.locator("#saveSettingsBtn").is_disabled()
         page.fill("#settingLoanDays", "21")
+        assert not page.locator("#saveSettingsBtn").is_disabled()
         page.click("#settingsPolicyForm button[type='submit']")
         page.click("#settingsPolicyForm details summary")
         page.click("#resetDemoDataBtn")
@@ -201,11 +235,12 @@ def run_tests():
         page.click("#mobileBackdrop", position={"x": 340, "y": 400})
         assert page.locator("#sidebar").evaluate("el => el.classList.contains('-translate-x-full')")
 
-        # 14. file:// Direct Open Check
+        # 14. file:// Direct Open Check (starts in clean-slate empty state)
         file_url = "file:///" + os.path.join(ROOT_DIR, "aclc_college_ormoc_city_library_management_system.html").replace("\\", "/")
         page.set_viewport_size({"width": 1280, "height": 860})
         page.goto(file_url, wait_until="networkidle")
-        expect(page.locator("#borrowedTableBody tr")).to_have_count(5)
+        expect(page.locator("#borrowedTableBody tr")).to_have_count(0)
+        expect(page.locator("#emptyBorrowedState")).to_be_visible()
 
         browser.close()
 

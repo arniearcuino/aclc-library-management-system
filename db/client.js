@@ -6,13 +6,18 @@
   'use strict';
 
   const memoryFallback = {};
+  const AUTH_TOKEN_KEY = 'aclc_library_auth_token';
+  let memoryAuthToken = '';
 
   function getConfig() {
     return (root.ACLCLibrary && root.ACLCLibrary.config) || {
       apiBaseUrl: '',
       apiKey: '',
+      apiTimeoutMs: 8000,
+      authRequired: false,
+      startCleanSlate: true,
       storageMode: 'local',
-      storageKey: 'aclc_ormoc_library_state_v1',
+      storageKey: 'aclc_ormoc_library_state_v2',
       defaults: { loanPeriodDays: 14, overdueFineRate: 10, maxConcurrentLoans: 3, facultyLoanDays: 30 },
     };
   }
@@ -20,6 +25,39 @@
   function isRemoteMode() {
     const cfg = getConfig();
     return Boolean(cfg.apiBaseUrl) && cfg.storageMode === 'remote';
+  }
+
+  function isAuthRequired() {
+    const cfg = getConfig();
+    return Boolean(cfg.authRequired);
+  }
+
+  function getAuthToken() {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        return sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
+      }
+    } catch (_) {
+      // Fallback to memory
+    }
+    return memoryAuthToken;
+  }
+
+  function setAuthToken(token) {
+    const clean = String(token || '').trim();
+    memoryAuthToken = clean;
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (clean) sessionStorage.setItem(AUTH_TOKEN_KEY, clean);
+        else sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      }
+    } catch (_) {
+      // Ignore
+    }
+  }
+
+  function clearAuthToken() {
+    setAuthToken('');
   }
 
   function readStorage(key) {
@@ -60,31 +98,66 @@
 
   async function remoteRequest(path, options = {}) {
     const cfg = getConfig();
+    const token = getAuthToken() || cfg.apiKey || '';
     const headers = {
       'Content-Type': 'application/json',
-      ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     };
-    const response = await fetch(`${cfg.apiBaseUrl.replace(/\/$/, '')}${path}`, {
-      ...options,
-      headers,
-    });
-    if (!response.ok) {
-      throw new Error(`Request failed (${response.status})`);
+    const timeoutMs = Number(options.timeoutMs ?? cfg.apiTimeoutMs ?? 8000) || 8000;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    try {
+      const response = await fetch(`${cfg.apiBaseUrl.replace(/\/$/, '')}${path}`, {
+        ...options,
+        headers,
+        signal: options.signal || (controller ? controller.signal : undefined),
+      });
+      if (!response.ok) {
+        throw new Error(`Request failed (${response.status})`);
+      }
+      return response.status === 204 ? null : response.json();
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error(`Request timed out after ${timeoutMs}ms`);
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    return response.status === 204 ? null : response.json();
+  }
+
+  function hydrateStateDefaults(saved, seedApi, cfg) {
+    const base = seedApi && seedApi.getSeedData ? seedApi.getSeedData(cfg.defaults) : {};
+    if (!Array.isArray(saved.academicCalendar)) {
+      saved.academicCalendar = base.academicCalendar || [];
+    }
+    if (!Number.isFinite(Number(saved.nextMemberSeq))) {
+      saved.nextMemberSeq = base.nextMemberSeq || 1;
+    }
+    if (!Number.isFinite(Number(saved.nextReceiptSeq))) {
+      saved.nextReceiptSeq = base.nextReceiptSeq || 1;
+    }
+    return saved;
   }
 
   const db = {
     isRemoteMode,
+    isAuthRequired,
+    getAuthToken,
+    setAuthToken,
+    clearAuthToken,
     loadState() {
       const cfg = getConfig();
-      const seedFn = root.ACLCLibrary && root.ACLCLibrary.seed && root.ACLCLibrary.seed.getSeedData;
+      const seedApi = root.ACLCLibrary && root.ACLCLibrary.seed;
       const saved = readStorage(cfg.storageKey);
       if (saved && saved.kpis && Array.isArray(saved.catalogTitles)) {
-        return saved;
+        return hydrateStateDefaults(saved, seedApi, cfg);
       }
-      const initial = seedFn ? seedFn(cfg.defaults) : {};
+      const initial = cfg.startCleanSlate
+        ? (seedApi && seedApi.getEmptyData ? seedApi.getEmptyData(cfg.defaults) : {})
+        : (seedApi && seedApi.getSeedData ? seedApi.getSeedData(cfg.defaults) : {});
       writeStorage(cfg.storageKey, initial);
       return initial;
     },
@@ -95,7 +168,18 @@
     resetState() {
       const cfg = getConfig();
       clearStorage(cfg.storageKey);
-      return this.loadState();
+      const seedApi = root.ACLCLibrary && root.ACLCLibrary.seed;
+      const initial = seedApi && seedApi.getSeedData ? seedApi.getSeedData(cfg.defaults) : {};
+      writeStorage(cfg.storageKey, initial);
+      return initial;
+    },
+    wipeToCleanSlate() {
+      const cfg = getConfig();
+      clearStorage(cfg.storageKey);
+      const seedApi = root.ACLCLibrary && root.ACLCLibrary.seed;
+      const empty = seedApi && seedApi.getEmptyData ? seedApi.getEmptyData(cfg.defaults) : {};
+      writeStorage(cfg.storageKey, empty);
+      return empty;
     },
     remoteRequest,
   };

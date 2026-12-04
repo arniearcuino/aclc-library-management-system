@@ -15,9 +15,130 @@
       .replace(/'/g, '&#39;');
   }
 
-  function createBookCover(coverIndex) {
+  function sanitizeImageUrl(url) {
+    const clean = String(url || '').trim();
+    if (!clean) return '';
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(clean)) return clean;
+    if (/^(?:https?:\/\/|\.\/|\/)[^\s"'<>]+$/i.test(clean)) return clean;
+    return '';
+  }
+
+  function createBookCover(coverIndex, coverUrl) {
+    const safeUrl = sanitizeImageUrl(coverUrl);
+    if (safeUrl) {
+      return `<img src="${escapeHtml(safeUrl)}" alt="" width="24" height="32" class="w-6 h-8 rounded-[3px] object-cover shrink-0 border border-[#E5ECE7]" />`;
+    }
     const n = (((Number(coverIndex) || 1) - 1) % 10) + 1;
     return `<img src="./covers/cover-${n}.webp" alt="" width="24" height="32" class="w-6 h-8 rounded-[3px] object-cover shrink-0 border border-[#E5ECE7]" />`;
+  }
+
+  function compressImageToDataUrl(file, { maxWidth = 240, maxHeight = 320, quality = 0.78 } = {}) {
+    return new Promise((resolve, reject) => {
+      if (!file || typeof FileReader === 'undefined') {
+        reject(new Error('Image reader unavailable'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.onload = () => {
+        const rawUrl = String(reader.result || '');
+        if (typeof Image === 'undefined' || typeof document === 'undefined') {
+          resolve(rawUrl);
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file'));
+        img.onload = () => {
+          const ratio = Math.min(maxWidth / (img.width || maxWidth), maxHeight / (img.height || maxHeight), 1);
+          const w = Math.max(1, Math.round((img.width || maxWidth) * ratio));
+          const h = Math.max(1, Math.round((img.height || maxHeight) * ratio));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          try {
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          } catch (_) {
+            resolve(rawUrl);
+          }
+        };
+        img.src = rawUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function bindDirtySave(formEl, saveBtnEl) {
+    if (!formEl || !saveBtnEl) return { refresh() {}, isDirty: () => false };
+
+    const getSnapshot = () => {
+      const entries = [];
+      const fields = formEl.querySelectorAll('input:not([type="file"]):not([type="hidden"]), select, textarea');
+      fields.forEach((el, idx) => {
+        const key = el.id || el.name || `f_${idx}`;
+        const val = el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : String(el.value ?? '');
+        entries.push([key, val]);
+      });
+      return JSON.stringify(entries);
+    };
+
+    let baseline = getSnapshot();
+
+    const sync = () => {
+      const dirty = getSnapshot() !== baseline;
+      saveBtnEl.disabled = !dirty;
+      saveBtnEl.classList.toggle('opacity-50', !dirty);
+      saveBtnEl.classList.toggle('cursor-not-allowed', !dirty);
+      return dirty;
+    };
+
+    formEl.addEventListener('input', sync);
+    formEl.addEventListener('change', sync);
+    sync();
+
+    return {
+      refresh() {
+        baseline = getSnapshot();
+        sync();
+      },
+      isDirty() {
+        return getSnapshot() !== baseline;
+      },
+    };
+  }
+
+  function cycleSort(currentSort, key) {
+    if (!currentSort || currentSort.key !== key) {
+      return { key, step: 1 }; // 1 = Asc
+    }
+    const nextStep = (currentSort.step + 1) % 3;
+    return nextStep === 0 ? { key: '', step: 0 } : { key, step: nextStep };
+  }
+
+  function sortRows(rows, sortState, getters) {
+    const list = rows.slice();
+    if (!sortState || !sortState.key || !sortState.step) return list;
+    const getter = getters[sortState.key];
+    if (!getter) return list;
+    const dir = sortState.step === 1 ? 1 : -1;
+    return list.sort((a, b) => {
+      const va = getter(a);
+      const vb = getter(b);
+      if (typeof va === 'number' && typeof vb === 'number') {
+        return (va - vb) * dir;
+      }
+      return String(va ?? '').localeCompare(String(vb ?? ''), undefined, { numeric: true, sensitivity: 'base' }) * dir;
+    });
+  }
+
+  function sortIndicator(sortState, key) {
+    if (!sortState || sortState.key !== key || !sortState.step) return '';
+    return sortState.step === 1 ? ' ↑' : ' ↓';
   }
 
   function formatDisplayDate(dateObj) {
@@ -39,7 +160,8 @@
     const anim = root.ACLCLibrary && root.ACLCLibrary.animate;
     if (!stateApi || typeof document === 'undefined') return;
 
-    const { kpis } = stateApi.get();
+    const s = stateApi.get();
+    const { kpis } = s;
     const mappings = [
       ['kpiTotalBooks', kpis.totalBooks],
       ['kpiMembers', kpis.registeredMembers],
@@ -56,6 +178,24 @@
         if (anim) anim.bumpKpi(el);
       }
     });
+
+    const booksMetaEl = document.getElementById('kpiTotalBooksMeta');
+    if (booksMetaEl) {
+      const titlesCount = (s.catalogTitles || []).length;
+      booksMetaEl.textContent = titlesCount > 0 ? `${titlesCount} ${titlesCount === 1 ? 'title' : 'titles'}` : '';
+    }
+
+    const membersMetaEl = document.getElementById('kpiMembersMeta');
+    if (membersMetaEl) {
+      const activeMembers = (s.memberList || []).filter((m) => m.status !== 'Inactive').length;
+      membersMetaEl.textContent = activeMembers > 0 ? `${activeMembers} active` : '';
+    }
+
+    const borrowedMetaEl = document.getElementById('kpiBorrowedMeta');
+    if (borrowedMetaEl) {
+      const avail = Number(kpis.availableCount || 0);
+      borrowedMetaEl.textContent = avail > 0 ? `${avail.toLocaleString()} avail` : '';
+    }
   }
 
   function showToast(msg) {
@@ -102,7 +242,13 @@
 
   const ui = {
     escapeHtml,
+    sanitizeImageUrl,
     createBookCover,
+    compressImageToDataUrl,
+    bindDirtySave,
+    cycleSort,
+    sortRows,
+    sortIndicator,
     formatDisplayDate,
     addDaysFormatted,
     syncKpis,
