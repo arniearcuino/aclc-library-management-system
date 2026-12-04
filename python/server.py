@@ -259,9 +259,19 @@ def create_handler(
         def _is_lan_allowed(self, path: str) -> bool:
             if not effective_lan_scan_only or self._is_loopback_client():
                 return True
-            if path in ("/scan", "/scanner.html", "/env.js", "/aclc-logo.png", "/api/health", "/api/scan/push"):
+            if path in (
+                "/scan",
+                "/scanner.html",
+                "/env.js",
+                "/aclc-logo.png",
+                "/api/health",
+                "/api/books",
+                "/api/parse-id",
+            ):
                 return True
-            if path.startswith("/css/") or path.startswith("/api/auth/"):
+            if path in ("/api/scan/push", "/api/scan/lookup", "/api/scan/register-book", "/api/scan/borrow", "/api/scan/return", "/api/scan/delete-book"):
+                return True
+            if path.startswith("/css/") or path.startswith("/api/auth/") or path.startswith("/api/members/"):
                 return True
             return False
 
@@ -433,6 +443,32 @@ def create_handler(
                         "admin": sess["admin"] if sess else None,
                     }
                 )
+
+            if path == "/api/scan/lookup":
+                if not self._require_auth():
+                    return
+                qs = parse_qs(parsed.query)
+                code = str(qs.get("code", [""])[0]).strip()
+                if not db:
+                    return self._send_json({"ok": True, "status": "new", "code": code})
+                fine_rate = float(public_env.get("OVERDUE_FINE_RATE") or 10)
+                return self._send_json({"ok": True, **db.lookup_barcode(code, fine_rate=fine_rate)})
+
+            if path == "/api/books":
+                if not self._require_auth():
+                    return
+                return self._send_json({"ok": True, "books": db.list_books() if db else []})
+
+            if path == "/api/members/clearance":
+                if not self._require_auth():
+                    return
+                qs = parse_qs(parsed.query)
+                q = str(qs.get("query", [""])[0]).strip()
+                parsed_id = parse_id_text(q) if q else {}
+                lookup_key = (parsed_id.get("student_id") or parsed_id.get("full_name") or q) if parsed_id.get("ok") else q
+                fine_rate = float(public_env.get("OVERDUE_FINE_RATE") or 10)
+                res = db.check_member_clearance(lookup_key, fine_rate=fine_rate) if db else {"cleared": True, "overdue_loans": [], "unpaid_fines": [], "total_due": 0}
+                return self._send_json({"ok": True, "parsed": parsed_id, **res})
 
             if path == "/api/scan/poll":
                 if not self._require_auth():
@@ -631,6 +667,110 @@ def create_handler(
                 result["ocr_available"] = is_ocr_available()
                 status = 200 if result.get("ok") else 400
                 return self._send_json(result, status=status)
+
+            if path == "/api/scan/register-book":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                    book = db.register_book(body)
+                except (ValueError, UnicodeDecodeError) as exc:
+                    return self._send_json({"ok": False, "error": str(exc)}, status=400)
+                broker.push(code=book["isbn"], target="syncAddBook", source="scanner", cover_url=book.get("cover_url", ""))
+                return self._send_json({"ok": True, "book": book})
+
+            if path == "/api/scan/delete-book":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                except (ValueError, UnicodeDecodeError):
+                    return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                deleted = db.delete_book(str(body.get("id") or body.get("isbn") or body.get("code") or ""))
+                if not deleted:
+                    return self._send_json({"ok": False, "error": "Barcode not found"}, status=404)
+                broker.push(code=deleted["isbn"], target="syncDeleteBook", source="scanner")
+                return self._send_json({"ok": True, "book": deleted})
+
+            if path == "/api/scan/borrow":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                except (ValueError, UnicodeDecodeError):
+                    return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                code = str(body.get("code") or "").strip()
+                raw_member = str(body.get("memberInput") or body.get("borrower") or "").strip()
+                parsed_id = parse_id_text(raw_member)
+                borrower_name = (parsed_id.get("full_name") or raw_member) if parsed_id.get("ok") else raw_member
+                student_id = parsed_id.get("student_id", "") if parsed_id.get("ok") else str(body.get("studentId") or "")
+                dept = parsed_id.get("department", "BSIT") if parsed_id.get("ok") else str(body.get("dept") or "BSIT")
+                if not code or not borrower_name:
+                    return self._send_json({"ok": False, "error": "Barcode and Student/Member ID are required"}, status=400)
+                loan_days = int(public_env.get("LOAN_PERIOD_DAYS") or 14)
+                fine_rate = float(public_env.get("OVERDUE_FINE_RATE") or 10)
+                res = db.borrow_by_barcode(
+                    code=code,
+                    borrower_name=borrower_name,
+                    student_id=student_id,
+                    dept=dept,
+                    loan_days=loan_days,
+                    fine_rate=fine_rate,
+                    pay_fines=bool(body.get("payFines")),
+                )
+                if not res.get("ok"):
+                    status = 409 if res.get("blocked") else 400
+                    return self._send_json(res, status=status)
+                broker.push(code=f"{res['book']['isbn']}|{borrower_name}", target="syncBorrow", source="scanner")
+                return self._send_json(res)
+
+            if path == "/api/scan/return":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                except (ValueError, UnicodeDecodeError):
+                    return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                code = str(body.get("code") or "").strip()
+                pay_fine = bool(body.get("payFine"))
+                raw_payer = str(body.get("payerId") or "").strip()
+                parsed_payer = parse_id_text(raw_payer) if raw_payer else {}
+                payer_id = (parsed_payer.get("student_id") or parsed_payer.get("full_name") or raw_payer) if parsed_payer.get("ok") else raw_payer
+                tendered = body.get("tendered")
+                tendered_val = float(tendered) if tendered not in (None, "") else None
+                fine_rate = float(public_env.get("OVERDUE_FINE_RATE") or 10)
+                res = db.return_by_barcode(code=code, pay_fine=pay_fine, fine_rate=fine_rate, tendered=tendered_val, payer_id=payer_id)
+                if not res.get("ok"):
+                    return self._send_json(res, status=400)
+                broker.push(code=code, target="syncReturn", source="scanner")
+                return self._send_json(res)
+
+            if path == "/api/members/pay-fines":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                except (ValueError, UnicodeDecodeError):
+                    return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                raw_query = str(body.get("query") or body.get("payerId") or "").strip()
+                if not raw_query:
+                    return self._send_json({"ok": False, "error": "Scan or enter Student/Member ID to pay"}, status=400)
+                parsed_q = parse_id_text(raw_query)
+                key = (parsed_q.get("student_id") or parsed_q.get("full_name") or raw_query) if parsed_q.get("ok") else raw_query
+                tendered = body.get("tendered")
+                tendered_val = float(tendered) if tendered not in (None, "") else None
+                res = db.pay_member_fines(key, tendered=tendered_val)
+                return self._send_json(res, status=200 if res.get("ok") else 400)
 
             if path == "/api/scan/push":
                 if not self._require_auth():

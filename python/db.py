@@ -8,10 +8,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import sqlite3
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -71,8 +73,25 @@ class LibraryDB:
                   cover_url TEXT NOT NULL DEFAULT '',
                   ts REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS fine_logs (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  member_key TEXT NOT NULL,
+                  borrower_name TEXT NOT NULL,
+                  book_title TEXT NOT NULL,
+                  book_isbn TEXT NOT NULL DEFAULT '',
+                  due_date TEXT NOT NULL DEFAULT '',
+                  overdue_days INTEGER NOT NULL DEFAULT 0,
+                  amount REAL NOT NULL DEFAULT 0,
+                  paid INTEGER NOT NULL DEFAULT 0,
+                  paid_at TIMESTAMP NULL,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
                 """
             )
+            cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(books)").fetchall()}
+            if "cover_url" not in cols:
+                self._conn.execute("ALTER TABLE books ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
             self._conn.commit()
 
     def ensure_admin(self, email: str, password: str) -> None:
@@ -167,6 +186,365 @@ class LibraryDB:
                 (limit,),
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
+
+    @staticmethod
+    def _norm_code(code: str) -> str:
+        return re.sub(r"[^A-Za-z0-9]", "", str(code or "")).upper()
+
+    @staticmethod
+    def _parse_date(val: str) -> Optional[datetime]:
+        text = str(val or "").strip()
+        for fmt in ("%b %d, %Y", "%Y-%m-%d", "%m/%d/%Y"):
+            try:
+                return datetime.strptime(text, fmt)
+            except ValueError:
+                continue
+        return None
+
+    @staticmethod
+    def _fmt_date(dt: datetime) -> str:
+        return dt.strftime("%b %d, %Y")
+
+    def _calc_overdue_days(self, due_date_str: str) -> int:
+        due = self._parse_date(due_date_str)
+        if not due:
+            return 0
+        now = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        delta = (now - due).days
+        return max(0, delta)
+
+    def list_books(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, title, author, isbn, category, copies, available, cover_index, cover_url FROM books ORDER BY id DESC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def lookup_barcode(self, code: str, fine_rate: float = 10.0) -> Dict[str, Any]:
+        clean = str(code or "").strip()
+        norm = self._norm_code(clean)
+        if not clean:
+            return {"status": "empty"}
+        with self._lock:
+            books = self._conn.execute(
+                "SELECT id, title, author, isbn, category, copies, available, cover_index, cover_url FROM books"
+            ).fetchall()
+            matched_book = None
+            for b in books:
+                if self._norm_code(b["isbn"]) == norm or str(b["id"]) == clean:
+                    matched_book = dict(b)
+                    break
+            if not matched_book:
+                return {"status": "new", "code": clean}
+
+            loan_row = self._conn.execute(
+                """
+                SELECT id, book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status
+                FROM loans
+                WHERE returned_at IS NULL AND (book_id = ? OR LOWER(book_title) = LOWER(?))
+                ORDER BY id DESC LIMIT 1
+                """,
+                (matched_book["id"], matched_book["title"]),
+            ).fetchone()
+
+            if loan_row:
+                loan = dict(loan_row)
+                overdue_days = self._calc_overdue_days(loan["due_date"])
+                if loan["status"] == "Overdue" and overdue_days == 0:
+                    overdue_days = 1
+                fine_amount = round(overdue_days * fine_rate, 2)
+                logs = self._conn.execute(
+                    "SELECT id, borrower_name, book_title, due_date, overdue_days, amount, paid, created_at FROM fine_logs WHERE LOWER(borrower_name) = LOWER(?) ORDER BY id DESC LIMIT 10",
+                    (loan["borrower_name"],),
+                ).fetchall()
+                loan["overdue_days"] = overdue_days
+                loan["fine_amount"] = fine_amount
+                loan["is_overdue"] = overdue_days > 0 or loan["status"] == "Overdue"
+                return {
+                    "status": "borrowed",
+                    "code": clean,
+                    "book": matched_book,
+                    "loan": loan,
+                    "logs": [dict(r) for r in logs],
+                }
+
+            return {"status": "available", "code": clean, "book": matched_book}
+
+    def register_book(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        title = str(data.get("title") or "").strip()
+        isbn = str(data.get("isbn") or data.get("code") or "").strip()
+        author = str(data.get("author") or "").strip()
+        category = str(data.get("category") or "General").strip() or "General"
+        copies = max(1, int(data.get("copies") or 1))
+        cover_url = str(data.get("coverUrl") or data.get("cover_url") or "").strip()
+        if not title or not isbn:
+            raise ValueError("Title and barcode/ISBN are required")
+        norm = self._norm_code(isbn)
+        with self._lock:
+            existing = self._conn.execute("SELECT id, isbn FROM books").fetchall()
+            for row in existing:
+                if self._norm_code(row["isbn"]) == norm:
+                    self._conn.execute(
+                        """
+                        UPDATE books SET title = ?, author = ?, category = ?, copies = copies + ?, available = available + ?,
+                        cover_url = CASE WHEN ? != '' THEN ? ELSE cover_url END, updated_at = CURRENT_TIMESTAMP
+                        WHERE id = ?
+                        """,
+                        (title, author, category, copies, copies, cover_url, cover_url, row["id"]),
+                    )
+                    self._conn.commit()
+                    updated = self._conn.execute("SELECT * FROM books WHERE id = ?", (row["id"],)).fetchone()
+                    return dict(updated)
+            cur = self._conn.execute(
+                """
+                INSERT INTO books (title, author, isbn, category, copies, available, cover_index, cover_url)
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                """,
+                (title, author, isbn, category, copies, copies, cover_url),
+            )
+            self._conn.commit()
+            created = self._conn.execute("SELECT * FROM books WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(created)
+
+    def delete_book(self, identifier: str) -> Optional[Dict[str, Any]]:
+        clean = str(identifier or "").strip()
+        norm = self._norm_code(clean)
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM books").fetchall()
+            target = None
+            for r in rows:
+                if str(r["id"]) == clean or self._norm_code(r["isbn"]) == norm:
+                    target = dict(r)
+                    break
+            if not target:
+                return None
+            self._conn.execute("DELETE FROM books WHERE id = ?", (target["id"],))
+            self._conn.commit()
+            return target
+
+    def check_member_clearance(self, query: str, fine_rate: float = 10.0) -> Dict[str, Any]:
+        clean = str(query or "").strip()
+        with self._lock:
+            member_row = self._conn.execute(
+                "SELECT id, student_id, name, dept, status FROM members WHERE LOWER(student_id) = LOWER(?) OR LOWER(name) = LOWER(?) LIMIT 1",
+                (clean, clean),
+            ).fetchone()
+            member = dict(member_row) if member_row else {"student_id": "", "name": clean, "dept": "BSIT", "status": "Active"}
+            borrower_name = member["name"] or clean
+            student_id = member.get("student_id") or ""
+
+            active_loans = self._conn.execute(
+                "SELECT id, book_title, borrowed_date, due_date, status FROM loans WHERE returned_at IS NULL AND LOWER(borrower_name) = LOWER(?)",
+                (borrower_name,),
+            ).fetchall()
+            overdue_loans = []
+            for l in active_loans:
+                od = self._calc_overdue_days(l["due_date"])
+                if od > 0 or l["status"] == "Overdue":
+                    days = max(1, od) if l["status"] == "Overdue" and od == 0 else od
+                    overdue_loans.append({**dict(l), "overdue_days": days, "fine_amount": round(days * fine_rate, 2)})
+
+            unpaid_rows = self._conn.execute(
+                """
+                SELECT id, borrower_name, book_title, book_isbn, due_date, overdue_days, amount, paid, created_at
+                FROM fine_logs
+                WHERE paid = 0 AND (LOWER(borrower_name) = LOWER(?) OR (? != '' AND LOWER(member_key) = LOWER(?)))
+                ORDER BY id DESC
+                """,
+                (borrower_name, student_id, student_id),
+            ).fetchall()
+            unpaid_fines = [dict(r) for r in unpaid_rows]
+            fine_total = round(sum(f["amount"] for f in unpaid_fines) + sum(l["fine_amount"] for l in overdue_loans), 2)
+            cleared = len(overdue_loans) == 0 and len(unpaid_fines) == 0 and member.get("status", "Active") == "Active"
+            return {
+                "cleared": cleared,
+                "member": member,
+                "overdue_loans": overdue_loans,
+                "unpaid_fines": unpaid_fines,
+                "total_due": fine_total,
+            }
+
+    def pay_member_fines(self, query: str, tendered: Optional[float] = None) -> Dict[str, Any]:
+        clean = str(query or "").strip()
+        with self._lock:
+            m_row = self._conn.execute(
+                "SELECT student_id, name FROM members WHERE LOWER(student_id) = LOWER(?) OR LOWER(name) = LOWER(?) LIMIT 1",
+                (clean, clean),
+            ).fetchone()
+            alt_name = m_row["name"] if m_row else clean
+            alt_sid = m_row["student_id"] if m_row and m_row["student_id"] else clean
+            rows = self._conn.execute(
+                """
+                SELECT id, amount FROM fine_logs
+                WHERE paid = 0 AND (
+                  LOWER(borrower_name) IN (LOWER(?), LOWER(?))
+                  OR LOWER(member_key) IN (LOWER(?), LOWER(?))
+                )
+                """,
+                (clean, alt_name, clean, alt_sid),
+            ).fetchall()
+            total_due = round(sum(float(r["amount"] or 0) for r in rows), 2)
+            money = total_due if tendered is None else float(tendered)
+            if total_due > 0 and money < total_due:
+                return {
+                    "ok": False,
+                    "error": f"Insufficient payment: due ₱{total_due:.2f}, received ₱{money:.2f}",
+                    "total_due": total_due,
+                    "tendered": money,
+                    "paid_amount": 0.0,
+                    "change": 0.0,
+                }
+            cur = self._conn.execute(
+                """
+                UPDATE fine_logs SET paid = 1, paid_at = CURRENT_TIMESTAMP
+                WHERE paid = 0 AND (
+                  LOWER(borrower_name) IN (LOWER(?), LOWER(?))
+                  OR LOWER(member_key) IN (LOWER(?), LOWER(?))
+                )
+                """,
+                (clean, alt_name, clean, alt_sid),
+            )
+            self._conn.commit()
+            return {
+                "ok": True,
+                "count": int(cur.rowcount or 0),
+                "total_due": total_due,
+                "tendered": round(money, 2),
+                "paid_amount": total_due,
+                "change": round(max(0.0, money - total_due), 2),
+            }
+
+    def borrow_by_barcode(
+        self,
+        code: str,
+        borrower_name: str,
+        student_id: str = "",
+        dept: str = "BSIT",
+        loan_days: int = 14,
+        fine_rate: float = 10.0,
+        pay_fines: bool = False,
+    ) -> Dict[str, Any]:
+        if pay_fines:
+            self.pay_member_fines(student_id or borrower_name)
+        clearance = self.check_member_clearance(student_id or borrower_name, fine_rate=fine_rate)
+        if not clearance["cleared"]:
+            return {"ok": False, "blocked": True, "clearance": clearance}
+
+        lookup = self.lookup_barcode(code, fine_rate=fine_rate)
+        if lookup.get("status") == "new":
+            return {"ok": False, "error": "Barcode not registered yet"}
+        book = lookup["book"]
+        if int(book["available"] or 0) <= 0:
+            return {"ok": False, "error": "No available copies"}
+
+        now = datetime.now()
+        borrowed_str = self._fmt_date(now)
+        due_str = self._fmt_date(now + timedelta(days=loan_days))
+        with self._lock:
+            m_row = self._conn.execute(
+                "SELECT id FROM members WHERE LOWER(name) = LOWER(?) OR (? != '' AND LOWER(student_id) = LOWER(?)) LIMIT 1",
+                (borrower_name, student_id, student_id),
+            ).fetchone()
+            if not m_row:
+                cur_m = self._conn.execute(
+                    "INSERT INTO members (student_id, name, dept, status) VALUES (?, ?, ?, 'Active')",
+                    (student_id, borrower_name, dept or "BSIT"),
+                )
+                member_id = cur_m.lastrowid
+            else:
+                member_id = m_row["id"]
+
+            cur_l = self._conn.execute(
+                """
+                INSERT INTO loans (book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status, cover_index)
+                VALUES (?, ?, ?, ?, ?, ?, 'Borrowed', ?)
+                """,
+                (book["id"], member_id, book["title"], borrower_name, borrowed_str, due_str, book.get("cover_index", 1)),
+            )
+            self._conn.execute(
+                "UPDATE books SET available = MAX(0, available - 1), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (book["id"],),
+            )
+            self._conn.commit()
+            loan = dict(self._conn.execute("SELECT * FROM loans WHERE id = ?", (cur_l.lastrowid,)).fetchone())
+            return {"ok": True, "book": book, "loan": loan, "borrower": borrower_name, "student_id": student_id, "dept": dept}
+
+    def return_by_barcode(
+        self,
+        code: str,
+        pay_fine: bool = False,
+        fine_rate: float = 10.0,
+        tendered: Optional[float] = None,
+        payer_id: str = "",
+    ) -> Dict[str, Any]:
+        lookup = self.lookup_barcode(code, fine_rate=fine_rate)
+        if lookup.get("status") != "borrowed":
+            return {"ok": False, "error": "No active loan found for this barcode"}
+        book = lookup["book"]
+        loan = lookup["loan"]
+        overdue_days = int(loan.get("overdue_days") or 0)
+        fine_amount = float(loan.get("fine_amount") or 0.0)
+        is_overdue = overdue_days > 0 or loan.get("status") == "Overdue"
+        effective_fine = max(fine_rate, fine_amount) if is_overdue else 0.0
+
+        if pay_fine and is_overdue:
+            if not str(payer_id or "").strip():
+                return {"ok": False, "error": "Scan or enter Student/Member ID to pay fine"}
+            money = effective_fine if tendered is None else float(tendered)
+            if money < effective_fine:
+                return {
+                    "ok": False,
+                    "error": f"Insufficient amount: fine is ₱{effective_fine:.2f}, entered ₱{money:.2f}",
+                }
+            change_amount = round(money - effective_fine, 2)
+        else:
+            money = 0.0
+            change_amount = 0.0
+
+        with self._lock:
+            self._conn.execute(
+                "UPDATE loans SET status = 'Returned', returned_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (loan["id"],),
+            )
+            self._conn.execute(
+                "UPDATE books SET available = MIN(copies, available + 1), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (book["id"],),
+            )
+            if is_overdue:
+                member_key = loan["borrower_name"]
+                if loan.get("member_id"):
+                    mrow = self._conn.execute("SELECT student_id FROM members WHERE id = ?", (loan["member_id"],)).fetchone()
+                    if mrow and mrow["student_id"]:
+                        member_key = mrow["student_id"]
+                self._conn.execute(
+                    """
+                    INSERT INTO fine_logs (member_key, borrower_name, book_title, book_isbn, due_date, overdue_days, amount, paid, paid_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE NULL END)
+                    """,
+                    (
+                        member_key,
+                        loan["borrower_name"],
+                        book["title"],
+                        book["isbn"],
+                        loan["due_date"],
+                        max(1, overdue_days),
+                        effective_fine,
+                        1 if pay_fine else 0,
+                        1 if pay_fine else 0,
+                    ),
+                )
+            self._conn.commit()
+            return {
+                "ok": True,
+                "book": book,
+                "loan": loan,
+                "was_overdue": is_overdue,
+                "fine_amount": effective_fine,
+                "fine_paid": pay_fine,
+                "tendered": round(money, 2),
+                "paid_amount": effective_fine if pay_fine else 0.0,
+                "change": change_amount,
+            }
 
     def close(self) -> None:
         with self._lock:

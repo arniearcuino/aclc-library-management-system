@@ -139,7 +139,7 @@ def run_tests():
             page.click("#issueBookForm button[type='submit']")
             assert "De La Cruz, Jose P. Jr." in page.locator("#borrowedTableBody").inner_text()
 
-            # 6. Phone-as-Wireless-Scanner (#openScannerBridgeBtn opens /scan directly + SSE -> Desktop)
+            # 6. Smart Barcode Scanner (/scan auto-detect: New -> Swipe Sky Blue ID Borrow -> Return -> Delete)
             with context.expect_page() as scan_page_info:
                 page.click("#openScannerBridgeBtn")
             phone_page = scan_page_info.value
@@ -147,34 +147,46 @@ def run_tests():
             phone_page.wait_for_load_state("load")
             assert phone_page.url.endswith("/scan")
 
-            # Push a clearance scan from /scan -> SSE -> Desktop
-            phone_page.click("[data-target='clearance']")
-            phone_page.fill("#manualCodeInput", "2022-0104")
-            phone_page.click("#manualScanForm button[type='submit']")
-            expect(phone_page.locator("#lastScanBadge")).to_contain_text("2022-0104")
-            expect(page.locator("#clearanceStatusBadge")).to_have_text("Cleared")
-            page.keyboard.press("Escape")
+            # Ensure clean barcode state before Step A
+            phone_page.evaluate("""async () => {
+                await fetch('/api/scan/delete-book', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ code: '978-9-99-999999-9' })
+                });
+            }""")
 
-            # Push a search scan from /scan -> SSE -> Desktop #globalSearch
-            phone_page.click("[data-target='search']")
-            phone_page.fill("#manualCodeInput", "Database Systems Concepts")
+            # Step A: First scan (unknown barcode) -> New Book registration
+            phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
             phone_page.click("#manualScanForm button[type='submit']")
-            expect(phone_page.locator("#lastScanBadge")).to_contain_text("Database Systems Concepts")
+            expect(phone_page.locator("#newBookPanel")).to_be_visible()
+            phone_page.fill("#regBookTitle", "Smart Scan Test Book")
+            phone_page.click("#registerScannedBookForm button[type='submit']")
+            expect(phone_page.locator("#savedBarcodesCount")).to_have_text("1")
 
-            # Verify desktop received the scan via SSE and filtered #globalSearch
-            expect(page.locator("#globalSearch")).to_have_value("Database Systems Concepts")
-            assert page.locator("#borrowedTableBody tr").count() >= 1
-
-            # Verify returnBook scan routing resolves an ISBN to its active loan
-            phone_page.click("[data-target='returnBook']")
-            phone_page.fill("#manualCodeInput", "978-0-357-11241-0")
+            # Step B: Second scan (known & available) -> Swipes in Sky Blue ID panel from right -> Borrow
+            phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
             phone_page.click("#manualScanForm button[type='submit']")
-            expect(page.locator("#returnBookModal")).to_have_class(
-                "modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 is-open"
+            expect(phone_page.locator("#skyIdPanel")).to_have_class(
+                "swipe-panel fixed inset-0 z-40 bg-[#F0F9FF] flex flex-col overflow-y-auto is-open"
             )
-            selected_text = page.locator("#returnSelect option:checked").inner_text()
-            assert "Fundamentals of Information Systems" in selected_text
-            page.keyboard.press("Escape")
+            phone_page.fill("#skyIdInput", "2025-0142\nDELA CRUZ, JUAN P.\nBSIT")
+            phone_page.click("#skyConfirmBorrowBtn")
+            expect(phone_page.locator("#skyIdPanel")).not_to_have_class(
+                "swipe-panel fixed inset-0 z-40 bg-[#F0F9FF] flex flex-col overflow-y-auto is-open"
+            )
+
+            # Step C: Third scan (currently borrowed) -> Return & Clearance panel -> Return
+            phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
+            phone_page.click("#manualScanForm button[type='submit']")
+            expect(phone_page.locator("#returnClearancePanel")).to_be_visible()
+            phone_page.click("#confirmCleanReturnBtn")
+            expect(phone_page.locator("#returnClearancePanel")).to_be_hidden()
+
+            # Step D: Delete saved barcode
+            phone_page.click("#savedBarcodesDetails summary")
+            phone_page.locator("[data-del-barcode]").first.click()
+            expect(phone_page.locator("#savedBarcodesCount")).to_have_text("0")
 
             # 7. Real Browser Excel Export -> Clean Slate -> Import Preview -> Commit -> Revert
             page.click("button[data-nav='Books']")

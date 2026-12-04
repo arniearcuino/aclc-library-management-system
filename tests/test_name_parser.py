@@ -487,4 +487,57 @@ class TestServerEndpoints:
             supa_srv.shutdown()
             supa_srv.server_close()
 
+    def test_smart_barcode_lifecycle_and_overdue_payment(self, tmp_path):
+        from pathlib import Path
+        from python.db import LibraryDB
+
+        db = LibraryDB(tmp_path / "smart_scan.db", schema_path=Path("db/schema.sql"))
+        try:
+            # 1. Unknown barcode -> new
+            assert db.lookup_barcode("978-1-23-456789-0")["status"] == "new"
+
+            # 2. Register book -> available
+            book = db.register_book({"code": "978-1-23-456789-0", "title": "Smart Algorithms", "copies": 1})
+            assert book["isbn"] == "978-1-23-456789-0"
+            assert db.lookup_barcode("978-1-23-456789-0")["status"] == "available"
+
+            # 3. Borrow -> borrowed
+            borrow_res = db.borrow_by_barcode("978-1-23-456789-0", "Dela Cruz, Juan P.", student_id="2025-0142", dept="BSIT")
+            assert borrow_res["ok"] is True
+            assert db.lookup_barcode("978-1-23-456789-0")["status"] == "borrowed"
+
+            # Force loan overdue in DB
+            with db._lock:
+                db._conn.execute("UPDATE loans SET status = 'Overdue', due_date = 'Jan 01, 2025' WHERE id = ?", (borrow_res["loan"]["id"],))
+                db._conn.commit()
+
+            # 4. Return without paying (no ID required) -> logs unpaid fine
+            ret_unpaid = db.return_by_barcode("978-1-23-456789-0", pay_fine=False, fine_rate=10.0)
+            assert ret_unpaid["ok"] is True
+            assert ret_unpaid["was_overdue"] is True
+            assert ret_unpaid["fine_paid"] is False
+
+            # 5. Next borrow for same student is blocked until paid
+            blocked = db.borrow_by_barcode("978-1-23-456789-0", "Dela Cruz, Juan P.", student_id="2025-0142")
+            assert blocked["ok"] is False
+            assert blocked["blocked"] is True
+            total_due = blocked["clearance"]["total_due"]
+            assert total_due > 0
+
+            # 6. Pay fine with cash tendered -> calculates paid & change, unblocks borrow
+            pay_res = db.pay_member_fines("2025-0142", tendered=total_due + 25.0)
+            assert pay_res["ok"] is True
+            assert pay_res["paid_amount"] == total_due
+            assert pay_res["change"] == 25.0
+
+            unblocked = db.borrow_by_barcode("978-1-23-456789-0", "Dela Cruz, Juan P.", student_id="2025-0142")
+            assert unblocked["ok"] is True
+
+            # 7. Delete barcode
+            deleted = db.delete_book("978-1-23-456789-0")
+            assert deleted is not None
+            assert db.lookup_barcode("978-1-23-456789-0")["status"] == "new"
+        finally:
+            db.close()
+
 
