@@ -269,6 +269,16 @@
     return { ok: pendingSyncMap.size === 0, flushed, pending: pendingSyncMap.size };
   }
 
+  async function clearSupabaseAll() {
+    pendingSyncMap.clear();
+    if (!isSupabaseConnected()) return { ok: false };
+    const tables = ['loans', 'reservations', 'books', 'members', 'calendar_events'];
+    for (const t of tables) {
+      await supabaseRest(`${t}?id=gt.0`, { method: 'DELETE' });
+    }
+    return { ok: true };
+  }
+
   async function syncFromSupabase() {
     if (!isSupabaseConnected()) return false;
     const stateApi = root.ACLCLibrary && root.ACLCLibrary.state;
@@ -433,6 +443,7 @@
       writeStorage(cfg.storageKey, empty);
       return empty;
     },
+    clearSupabaseAll,
     remoteRequest,
   };
 

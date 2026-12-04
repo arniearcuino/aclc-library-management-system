@@ -95,6 +95,18 @@ class LibraryDB:
             loan_cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(loans)").fetchall()}
             if "receipt_no" not in loan_cols:
                 self._conn.execute("ALTER TABLE loans ADD COLUMN receipt_no TEXT NOT NULL DEFAULT ''")
+            if "copy_barcode" not in loan_cols:
+                self._conn.execute("ALTER TABLE loans ADD COLUMN copy_barcode TEXT NOT NULL DEFAULT ''")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS book_copies (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                  barcode TEXT NOT NULL UNIQUE,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
             self._conn.commit()
 
     def ensure_admin(self, email: str, password: str) -> None:
@@ -304,6 +316,50 @@ class LibraryDB:
                     "logs": r_loan["logs"],
                 }
 
+            # 2. Unique copy barcode lookup (book_copies)
+            copy_rows = self._conn.execute("SELECT id, book_id, barcode FROM book_copies").fetchall()
+            matched_copy = None
+            for cr in copy_rows:
+                if self._norm_code(cr["barcode"]) == norm:
+                    matched_copy = dict(cr)
+                    break
+            if matched_copy:
+                copy_book = next((dict(b) for b in books if str(b["id"]) == str(matched_copy["book_id"])), None)
+                if copy_book:
+                    copy_loan_row = self._conn.execute(
+                        """
+                        SELECT id, book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status, receipt_no, copy_barcode
+                        FROM loans
+                        WHERE returned_at IS NULL AND copy_barcode != '' AND UPPER(TRIM(copy_barcode)) = UPPER(?)
+                        ORDER BY id DESC LIMIT 1
+                        """,
+                        (matched_copy["barcode"],),
+                    ).fetchone()
+                    if copy_loan_row:
+                        c_loan = dict(copy_loan_row)
+                        overdue_days = self._calc_overdue_days(c_loan["due_date"])
+                        if c_loan["status"] == "Overdue" and overdue_days == 0:
+                            overdue_days = 1
+                        fine_amount = round(overdue_days * fine_rate, 2)
+                        logs = self._conn.execute(
+                            "SELECT id, borrower_name, book_title, due_date, overdue_days, amount, paid, created_at FROM fine_logs WHERE LOWER(borrower_name) = LOWER(?) ORDER BY id DESC LIMIT 10",
+                            (c_loan["borrower_name"],),
+                        ).fetchall()
+                        c_loan["overdue_days"] = overdue_days
+                        c_loan["fine_amount"] = fine_amount
+                        c_loan["is_overdue"] = overdue_days > 0 or c_loan["status"] == "Overdue"
+                        c_loan["logs"] = [dict(r) for r in logs]
+                        return {
+                            "status": "borrowed",
+                            "code": matched_copy["barcode"],
+                            "book": copy_book,
+                            "loan": c_loan,
+                            "active_loans": [c_loan],
+                            "logs": c_loan["logs"],
+                        }
+                    if int(copy_book.get("available") or 0) > 0:
+                        return {"status": "available", "code": matched_copy["barcode"], "book": copy_book}
+
             matched_book = None
             for b in books:
                 if self._norm_code(b["isbn"]) == norm or str(b["id"]) == clean:
@@ -371,10 +427,27 @@ class LibraryDB:
         category = str(data.get("category") or "General").strip() or "General"
         copies = max(1, int(data.get("copies") or 1))
         cover_url = str(data.get("coverUrl") or data.get("cover_url") or "").strip()
-        if not title or not isbn:
-            raise ValueError("Title and barcode/ISBN are required")
+        existing_book_id = str(data.get("existingBookId") or data.get("existing_book_id") or "").strip()
+        if not isbn:
+            raise ValueError("Barcode/ISBN is required")
         norm = self._norm_code(isbn)
         with self._lock:
+            if existing_book_id:
+                parent = self._conn.execute("SELECT * FROM books WHERE id = ?", (existing_book_id,)).fetchone()
+                if parent:
+                    self._conn.execute(
+                        "INSERT OR IGNORE INTO book_copies (book_id, barcode) VALUES (?, ?)",
+                        (parent["id"], isbn),
+                    )
+                    self._conn.execute(
+                        "UPDATE books SET copies = copies + 1, available = available + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        (parent["id"],),
+                    )
+                    self._conn.commit()
+                    updated = self._conn.execute("SELECT * FROM books WHERE id = ?", (parent["id"],)).fetchone()
+                    return dict(updated)
+            if not title:
+                raise ValueError("Title and barcode/ISBN are required")
             existing = self._conn.execute("SELECT id, isbn FROM books").fetchall()
             for row in existing:
                 if self._norm_code(row["isbn"]) == norm:
@@ -386,6 +459,10 @@ class LibraryDB:
                         """,
                         (title, author, category, copies, copies, cover_url, cover_url, row["id"]),
                     )
+                    self._conn.execute(
+                        "INSERT OR IGNORE INTO book_copies (book_id, barcode) VALUES (?, ?)",
+                        (row["id"], isbn),
+                    )
                     self._conn.commit()
                     updated = self._conn.execute("SELECT * FROM books WHERE id = ?", (row["id"],)).fetchone()
                     return dict(updated)
@@ -395,6 +472,10 @@ class LibraryDB:
                 VALUES (?, ?, ?, ?, ?, ?, 1, ?)
                 """,
                 (title, author, isbn, category, copies, copies, cover_url),
+            )
+            self._conn.execute(
+                "INSERT OR IGNORE INTO book_copies (book_id, barcode) VALUES (?, ?)",
+                (cur.lastrowid, isbn),
             )
             self._conn.commit()
             created = self._conn.execute("SELECT * FROM books WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -566,6 +647,15 @@ class LibraryDB:
 
     def sync_client_mutation(self, action: str, data: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
+            if action == "clearAll":
+                self._conn.execute("DELETE FROM loans")
+                self._conn.execute("DELETE FROM book_copies")
+                self._conn.execute("DELETE FROM books")
+                self._conn.execute("DELETE FROM members")
+                self._conn.execute("DELETE FROM fine_logs")
+                self._conn.commit()
+                return {"ok": True}
+
             if action in ("upsertBook", "addBook", "updateBook"):
                 title = str(data.get("title") or "").strip()
                 isbn = str(data.get("isbn") or "").strip()
@@ -645,6 +735,74 @@ class LibraryDB:
                 return {"ok": True}
         return {"ok": True}
 
+    def hydrate_from_supabase(self, books: List[Dict[str, Any]], loans: List[Dict[str, Any]]) -> None:
+        with self._lock:
+            existing_books = self._conn.execute("SELECT id, isbn, title FROM books").fetchall()
+            by_norm_isbn = {self._norm_code(r["isbn"]): r["id"] for r in existing_books if r["isbn"]}
+            by_title = {r["title"].strip().lower(): r["id"] for r in existing_books if r["title"]}
+
+            for b in books or []:
+                title = str(b.get("title") or "").strip()
+                isbn = str(b.get("isbn") or "").strip()
+                if not title:
+                    continue
+                author = str(b.get("author") or "").strip()
+                category = str(b.get("category") or "General").strip() or "General"
+                copies = max(1, int(b.get("copies") or 1))
+                avail = max(0, min(copies, int(b.get("available") if b.get("available") is not None else copies)))
+                cover_url = str(b.get("cover_url") or b.get("coverUrl") or "").strip()
+                norm = self._norm_code(isbn)
+                existing_id = by_norm_isbn.get(norm) if norm else None
+                if existing_id is None:
+                    existing_id = by_title.get(title.lower())
+                if existing_id is not None:
+                    self._conn.execute(
+                        "UPDATE books SET title=?, author=?, isbn=CASE WHEN ?!='' THEN ? ELSE isbn END, category=?, copies=?, available=?, cover_url=CASE WHEN ?!='' THEN ? ELSE cover_url END, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                        (title, author, isbn, isbn, category, copies, avail, cover_url, cover_url, existing_id),
+                    )
+                    if norm:
+                        by_norm_isbn[norm] = existing_id
+                    by_title[title.lower()] = existing_id
+                else:
+                    cur = self._conn.execute(
+                        "INSERT INTO books (title, author, isbn, category, copies, available, cover_index, cover_url) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+                        (title, author, isbn, category, copies, avail, cover_url),
+                    )
+                    new_id = cur.lastrowid
+                    if norm:
+                        by_norm_isbn[norm] = new_id
+                    by_title[title.lower()] = new_id
+
+            existing_loans = self._conn.execute(
+                "SELECT id, book_title, borrower_name, receipt_no FROM loans WHERE returned_at IS NULL"
+            ).fetchall()
+            seen_receipts = {str(r["receipt_no"] or "").strip().upper() for r in existing_loans if r["receipt_no"]}
+            seen_pairs = {(str(r["book_title"] or "").strip().lower(), str(r["borrower_name"] or "").strip().lower()) for r in existing_loans}
+
+            for l in loans or []:
+                if l.get("returned_at") or str(l.get("status") or "").strip() == "Returned":
+                    continue
+                b_title = str(l.get("book_title") or l.get("title") or "").strip()
+                borrower = str(l.get("borrower_name") or l.get("borrower") or "").strip()
+                receipt_no = str(l.get("receipt_no") or l.get("receiptNo") or "").strip()
+                if not b_title or not borrower:
+                    continue
+                if (receipt_no and receipt_no.upper() in seen_receipts) or ((b_title.lower(), borrower.lower()) in seen_pairs):
+                    continue
+                book_id = by_title.get(b_title.lower())
+                borrowed = str(l.get("borrowed_date") or l.get("borrowed") or "").strip()
+                due = str(l.get("due_date") or l.get("due") or "").strip()
+                status = str(l.get("status") or "Borrowed").strip() or "Borrowed"
+                self._conn.execute(
+                    "INSERT INTO loans (book_id, book_title, borrower_name, borrowed_date, due_date, status, receipt_no) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (book_id, b_title, borrower, borrowed, due, status, receipt_no),
+                )
+                if receipt_no:
+                    seen_receipts.add(receipt_no.upper())
+                seen_pairs.add((b_title.lower(), borrower.lower()))
+
+            self._conn.commit()
+
     def borrow_by_barcode(
         self,
         code: str,
@@ -687,10 +845,10 @@ class LibraryDB:
 
             cur_l = self._conn.execute(
                 """
-                INSERT INTO loans (book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status, cover_index)
-                VALUES (?, ?, ?, ?, ?, ?, 'Borrowed', ?)
+                INSERT INTO loans (book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status, cover_index, copy_barcode)
+                VALUES (?, ?, ?, ?, ?, ?, 'Borrowed', ?, ?)
                 """,
-                (book["id"], member_id, book["title"], borrower_name, borrowed_str, due_str, book.get("cover_index", 1)),
+                (book["id"], member_id, book["title"], borrower_name, borrowed_str, due_str, book.get("cover_index", 1), str(code or "").strip()),
             )
             self._conn.execute(
                 "UPDATE books SET available = MAX(0, available - 1), updated_at = CURRENT_TIMESTAMP WHERE id = ?",

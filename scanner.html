@@ -117,6 +117,12 @@
         </div>
         <form id="registerScannedBookForm" class="space-y-3 text-[13px]">
           <div>
+            <label for="regExistingBookInput" class="block font-medium text-[#14532D] mb-1">Link to Existing Book (Optional — Adds Copy)</label>
+            <input id="regExistingBookInput" list="existingBooksDatalist" type="text" placeholder="Search existing title to add this barcode as a copy..." class="w-full h-[40px] border border-[#14532D]/35 rounded-[8px] px-3 bg-[#F0FDF4]/50 focus:bg-white focus:outline-none focus:border-[#14532D]" />
+            <datalist id="existingBooksDatalist"></datalist>
+            <input id="regExistingBookId" type="hidden" value="" />
+          </div>
+          <div>
             <label for="regBookCode" class="block font-medium text-[#374151] mb-1">Barcode / ISBN</label>
             <input id="regBookCode" type="text" required class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 tabular-nums bg-[#FAFBF9]" />
           </div>
@@ -678,6 +684,11 @@
           if (!res.ok) return;
           const data = await res.json();
           const books = data.books || [];
+          window.__scannerSavedBooks = books;
+          const dl = document.getElementById('existingBooksDatalist');
+          if (dl) {
+            dl.innerHTML = books.map((b) => `<option value="${esc(b.title)}"></option>`).join('');
+          }
           document.getElementById('savedBarcodesCount').textContent = String(books.length);
           const listEl = document.getElementById('savedBarcodesList');
           if (books.length === 0) {
@@ -1183,6 +1194,25 @@
           e.target.value = '';
         });
 
+        const existingBookInput = document.getElementById('regExistingBookInput');
+        if (existingBookInput) {
+          existingBookInput.addEventListener('input', () => {
+            const val = existingBookInput.value.trim().toLowerCase();
+            const match = (window.__scannerSavedBooks || []).find(
+              (b) => String(b.title || '').trim().toLowerCase() === val
+            );
+            const idEl = document.getElementById('regExistingBookId');
+            if (match) {
+              if (idEl) idEl.value = String(match.id);
+              document.getElementById('regBookTitle').value = match.title || '';
+              document.getElementById('regBookAuthor').value = match.author || '';
+              document.getElementById('regBookCopies').value = '1';
+            } else if (idEl) {
+              idEl.value = '';
+            }
+          });
+        }
+
         document.getElementById('registerScannedBookForm').addEventListener('submit', async (e) => {
           e.preventDefault();
           const res = await fetch('/api/scan/register-book', {
@@ -1193,15 +1223,19 @@
               title: document.getElementById('regBookTitle').value,
               author: document.getElementById('regBookAuthor').value,
               copies: document.getElementById('regBookCopies').value,
+              existingBookId: document.getElementById('regExistingBookId')?.value || '',
               coverUrl: pendingCoverUrl,
             }),
           });
           const data = await res.json();
           if (!res.ok || !data.ok) { showToast(data.error || 'Could not save book'); return; }
           if (data.book) syncBookToSupabase('upsert', data.book);
+          if (existingBookInput) existingBookInput.value = '';
+          const idEl = document.getElementById('regExistingBookId');
+          if (idEl) idEl.value = '';
           hideActionPanels();
           loadSavedBarcodes();
-          showToast(`Saved "${data.book.title}"`);
+          showToast(`Saved "${data.book.title}" (${data.book.copies} copies)`);
         });
 
         document.getElementById('cancelNewBookBtn').addEventListener('click', hideActionPanels);

@@ -171,14 +171,32 @@
         dzBtn.classList.toggle('opacity-50', !ready);
         dzBtn.classList.toggle('cursor-not-allowed', !ready);
       });
-      dzForm.addEventListener('submit', (e) => {
+      dzForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (dzInput.value.trim() !== 'RESET') return;
         state.wipeClean();
+        const { db } = root.ACLCLibrary;
+        if (db && db.isSupabaseConnected && db.isSupabaseConnected() && db.clearSupabaseAll) {
+          await db.clearSupabaseAll();
+        }
+        try {
+          const cfg = root.ACLCLibrary && root.ACLCLibrary.config;
+          const hasBridge =
+            Boolean(cfg && cfg.scannerBridgeUrl) ||
+            /(?:^|;\s*)aclc_bridge=1(?:;|$)/.test(document.cookie || '');
+          if (hasBridge) {
+            const token = db && db.getAuthToken ? db.getAuthToken() : '';
+            await fetch('/api/state/push', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+              body: JSON.stringify({ action: 'clearAll', data: {} }),
+            }).catch(() => {});
+          }
+        } catch (_) {}
         ui.syncKpis();
         root.ACLCLibrary.panels.dashboard.render();
         render(container);
-        ui.showToast('All library data cleared');
+        ui.showToast('All library data cleared (local & cloud)');
       });
     }
   }

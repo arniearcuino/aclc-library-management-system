@@ -205,6 +205,33 @@ def create_handler(
         with supabase_cache_lock:
             supabase_token_cache.pop(token, None)
 
+    last_supa_sync = [0.0]
+
+    def _hydrate_from_supabase(token: str) -> bool:
+        if not (use_supabase_auth and db and token):
+            return False
+        headers = {
+            "apikey": supabase_anon_key,
+            "Authorization": f"Bearer {token}",
+        }
+        try:
+            b_req = urllib.request.Request(f"{supabase_url}/rest/v1/books?select=*", headers=headers, method="GET")
+            l_req = urllib.request.Request(f"{supabase_url}/rest/v1/loans?returned_at=is.null&select=*", headers=headers, method="GET")
+            with urllib.request.urlopen(b_req, timeout=4.0) as b_resp:
+                supa_books = json.loads(b_resp.read().decode("utf-8")) if b_resp.status == 200 else []
+            with urllib.request.urlopen(l_req, timeout=4.0) as l_resp:
+                supa_loans = json.loads(l_resp.read().decode("utf-8")) if l_resp.status == 200 else []
+            if isinstance(supa_books, list) or isinstance(supa_loans, list):
+                db.hydrate_from_supabase(
+                    supa_books if isinstance(supa_books, list) else [],
+                    supa_loans if isinstance(supa_loans, list) else [],
+                )
+                last_supa_sync[0] = time.monotonic()
+                return True
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError):
+            return False
+        return False
+
     def _verify_supabase_token(token: str) -> Optional[Dict[str, Any]]:
         if not token or not use_supabase_auth:
             return None
@@ -456,12 +483,20 @@ def create_handler(
                 if not db:
                     return self._send_json({"ok": True, "status": "new", "code": code})
                 fine_rate = float(public_env.get("OVERDUE_FINE_RATE") or 10)
-                return self._send_json({"ok": True, **db.lookup_barcode(code, fine_rate=fine_rate)})
+                result = db.lookup_barcode(code, fine_rate=fine_rate)
+                if use_supabase_auth and (result.get("status") == "new" or (time.monotonic() - last_supa_sync[0]) > 10.0):
+                    if _hydrate_from_supabase(self._extract_auth_token()):
+                        result = db.lookup_barcode(code, fine_rate=fine_rate)
+                return self._send_json({"ok": True, **result})
 
             if path == "/api/books":
                 if not self._require_auth():
                     return
-                return self._send_json({"ok": True, "books": db.list_books() if db else []})
+                books_list = db.list_books() if db else []
+                if use_supabase_auth and db and len(books_list) == 0:
+                    if _hydrate_from_supabase(self._extract_auth_token()):
+                        books_list = db.list_books()
+                return self._send_json({"ok": True, "books": books_list})
 
             if path == "/api/state/sync":
                 if not self._require_auth():
