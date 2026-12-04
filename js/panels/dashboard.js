@@ -117,6 +117,42 @@
     const cover = service && service.resolveBookCover
       ? service.resolveBookCover(s, item.title, item.coverIndex, item.coverUrl)
       : { coverIndex: item.coverIndex, coverUrl: item.coverUrl };
+    const fineInfo = service && service.computeLoanFine
+      ? service.computeLoanFine(item)
+      : { isOverdue: item.status === 'Overdue', daysOverdue: 0, fineRate: 10, fineAmount: 0 };
+
+    const fineSectionHtml =
+      fineInfo.isOverdue && fineInfo.fineAmount > 0
+        ? `
+      <div class="rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between text-[12.5px]">
+          <span class="font-semibold text-[#991B1B]">Overdue Fine Settlement</span>
+          <span class="text-[#B91C1C] tabular-nums">${fineInfo.daysOverdue} day${fineInfo.daysOverdue === 1 ? '' : 's'} × ₱${fineInfo.fineRate}/day</span>
+        </div>
+        <div class="flex items-center justify-between text-[13px]">
+          <span class="text-[#7F1D1D]">Fine Due</span>
+          <span class="font-bold text-[#991B1B] tabular-nums">₱${fineInfo.fineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+        </div>
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <label for="drawerCashTendered" class="text-[12.5px] font-medium text-[#7F1D1D]">Money Received (₱)</label>
+          <input id="drawerCashTendered" type="number" min="0" step="1" value="${fineInfo.fineAmount}" class="w-28 h-[36px] border border-[#FCA5A5] rounded-[8px] px-2.5 text-right font-semibold text-[#111827] bg-white tabular-nums focus:outline-none focus:border-[#B91C1C]" />
+        </div>
+        <div class="flex items-center justify-between text-[13px] pt-1 border-t border-[#FECACA]">
+          <span class="font-medium text-[#7F1D1D]">Change</span>
+          <span id="drawerChangeDisplay" class="font-bold text-[#166534] tabular-nums">₱0.00</span>
+        </div>
+        <div class="pt-1 flex justify-end">
+          <button type="button" id="drawerPrintPaymentSlipBtn" class="tactile-secondary min-h-[34px] px-3 rounded-[7px] border border-[#FCA5A5] bg-white text-[12px] font-medium text-[#991B1B] hover:bg-[#FEE2E2]">
+            Print Payment Slip
+          </button>
+        </div>
+      </div>`
+        : '';
+
+    const drawerReturnBtn = document.getElementById('drawerReturnBtn');
+    if (drawerReturnBtn) {
+      drawerReturnBtn.textContent = fineInfo.isOverdue && fineInfo.fineAmount > 0 ? 'Pay Fine & Return' : 'Return Book';
+    }
 
     document.getElementById('loanDetailBody').innerHTML = `
       <div class="flex items-start gap-3.5 pb-4 border-b border-[#EEF2EF]">
@@ -144,6 +180,7 @@
           <span class="font-medium text-[#111827] tabular-nums">${ui.escapeHtml(item.due)}</span>
         </div>
       </div>
+      ${fineSectionHtml}
       <div class="pt-2 flex flex-wrap gap-2">
         <button type="button" id="drawerRenewBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
           Renew (+7 days)
@@ -156,6 +193,45 @@
         </button>
       </div>
     `;
+
+    const cashInput = document.getElementById('drawerCashTendered');
+    const changeDisplay = document.getElementById('drawerChangeDisplay');
+    if (cashInput && changeDisplay) {
+      const updateChange = () => {
+        const tendered = parseFloat(cashInput.value);
+        if (Number.isNaN(tendered)) {
+          changeDisplay.textContent = `Short ₱${fineInfo.fineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          changeDisplay.className = 'font-bold text-[#B91C1C] tabular-nums';
+          return;
+        }
+        const diff = tendered - fineInfo.fineAmount;
+        if (diff < 0) {
+          changeDisplay.textContent = `Short ₱${Math.abs(diff).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          changeDisplay.className = 'font-bold text-[#B91C1C] tabular-nums';
+        } else {
+          changeDisplay.textContent = `₱${diff.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          changeDisplay.className = 'font-bold text-[#166534] tabular-nums';
+        }
+      };
+      cashInput.addEventListener('input', updateChange);
+    }
+
+    const printPaymentBtn = document.getElementById('drawerPrintPaymentSlipBtn');
+    if (printPaymentBtn && documents && documents.generatePaymentReceiptHtml) {
+      printPaymentBtn.addEventListener('click', () => {
+        const tendered = cashInput ? parseFloat(cashInput.value) || fineInfo.fineAmount : fineInfo.fineAmount;
+        documents.printDocument(
+          documents.generatePaymentReceiptHtml({
+            ...item,
+            daysOverdue: fineInfo.daysOverdue,
+            fineRate: fineInfo.fineRate,
+            fineAmount: fineInfo.fineAmount,
+            tendered,
+            change: Math.max(0, tendered - fineInfo.fineAmount),
+          })
+        );
+      });
+    }
 
     document.getElementById('drawerRenewBtn').addEventListener('click', () => {
       const res = root.ACLCLibrary.service.renewLoan(idx, 7);

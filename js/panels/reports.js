@@ -4,16 +4,60 @@
 (function (root) {
   'use strict';
 
+  function bucketIndexForDate(dateVal, len, period) {
+    if (len <= 1) return 0;
+    const d = dateVal ? new Date(dateVal) : null;
+    if (!d || Number.isNaN(d.getTime())) return len - 1;
+    if (period === 'thisYear') {
+      const m = d.getMonth();
+      return Math.min(len - 1, Math.floor((m / 12) * len));
+    }
+    const day = d.getDate();
+    return Math.min(len - 1, Math.floor(((day - 1) / 31) * len));
+  }
+
+  function buildMultiSeriesData(s, period) {
+    const base = (s.circulationDatasets && (s.circulationDatasets[period] || s.circulationDatasets.thisMonth)) || [
+      { week: 'Week 1', value: 0 },
+      { week: 'Week 2', value: 0 },
+      { week: 'Week 3', value: 0 },
+      { week: 'Week 4', value: 0 },
+      { week: 'Week 5', value: 0 },
+    ];
+    const len = base.length;
+    const rows = base.map((d) => ({
+      week: d.week,
+      borrowed: Number(d.value) || 0,
+      returned: 0,
+      overdue: 0,
+    }));
+
+    (s.borrowedBooks || []).forEach((loan) => {
+      const idx = bucketIndexForDate(loan.borrowed || loan.updated_at, len, period);
+      rows[idx].borrowed += 1;
+      if (loan.status === 'Overdue') {
+        rows[idx].overdue += 1;
+      }
+    });
+
+    (s.returnedHistory || []).forEach((ret) => {
+      const idx = bucketIndexForDate(ret.returnedAt || ret.borrowed, len, period);
+      rows[idx].returned += 1;
+    });
+
+    return rows;
+  }
+
   function renderChart(period = 'thisMonth') {
     const { state, animate } = root.ACLCLibrary;
     const s = state.get();
-    const data = s.circulationDatasets[period] || s.circulationDatasets.thisMonth;
+    const data = buildMultiSeriesData(s, period);
 
     const startX = 56;
     const endX = 424;
     const topY = 14;
     const baseY = 144;
-    const peak = Math.max(0, ...data.map((d) => Number(d.value) || 0));
+    const peak = Math.max(0, ...data.flatMap((d) => [d.borrowed, d.returned, d.overdue]));
     const maxVal = Math.max(5, Math.ceil((peak * 1.25) / 5) * 5);
     const stepX = data.length > 1 ? (endX - startX) / (data.length - 1) : 0;
 
@@ -31,23 +75,40 @@
       yAxisGroup.innerHTML = lines.join('');
     }
 
-    const pts = data.map((d, i) => ({
-      x: startX + i * stepX,
-      y: baseY - ((Number(d.value) || 0) / maxVal) * (baseY - topY),
-      week: d.week,
-      value: Number(d.value) || 0,
-    }));
+    const toPoints = (key) =>
+      data.map((d, i) => ({
+        x: startX + i * stepX,
+        y: baseY - ((Number(d[key]) || 0) / maxVal) * (baseY - topY),
+        week: d.week,
+        value: Number(d[key]) || 0,
+      }));
 
-    const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    const borrowedPts = toPoints('borrowed');
+    const returnedPts = toPoints('returned');
+    const overduePts = toPoints('overdue');
+
+    const toLineD = (pts) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    const lineD = toLineD(borrowedPts);
     const areaD = `${lineD} L ${endX} ${baseY} L ${startX} ${baseY} Z`;
 
     const linePath = document.getElementById('circLinePath');
+    const returnedPath = document.getElementById('circReturnedLinePath');
+    const overduePath = document.getElementById('circOverdueLinePath');
     const areaPath = document.getElementById('circAreaPath');
     if (!linePath || !areaPath) return;
 
     linePath.setAttribute('d', lineD);
     areaPath.setAttribute('d', areaD);
     animate.animateLineDraw(linePath);
+
+    if (returnedPath) {
+      returnedPath.setAttribute('d', toLineD(returnedPts));
+      animate.animateLineDraw(returnedPath);
+    }
+    if (overduePath) {
+      overduePath.setAttribute('d', toLineD(overduePts));
+      animate.animateLineDraw(overduePath);
+    }
 
     const pointsGroup = document.getElementById('circPointsGroup');
     const labelsGroup = document.getElementById('circLabelsGroup');
@@ -57,43 +118,57 @@
     pointsGroup.innerHTML = '';
     labelsGroup.innerHTML = '';
 
-    pts.forEach((p) => {
+    const seriesSpecs = [
+      { pts: borrowedPts, color: '#14532D' },
+      { pts: returnedPts, color: '#0284C7' },
+      { pts: overduePts, color: '#DC2626' },
+    ];
+
+    data.forEach((row, i) => {
+      const p = borrowedPts[i];
       const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       lbl.setAttribute('x', p.x.toFixed(1));
       lbl.setAttribute('y', '166');
-      lbl.textContent = p.week;
+      lbl.textContent = row.week;
       labelsGroup.appendChild(lbl);
 
-      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      dot.setAttribute('cx', p.x.toFixed(1));
-      dot.setAttribute('cy', p.y.toFixed(1));
-      dot.setAttribute('r', '4');
-      dot.setAttribute('fill', '#14532D');
-      dot.setAttribute('stroke', '#FFFFFF');
-      dot.setAttribute('stroke-width', '1.5');
-      dot.style.cursor = 'pointer';
+      seriesSpecs.forEach(({ pts, color }) => {
+        const pt = pts[i];
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('cx', pt.x.toFixed(1));
+        dot.setAttribute('cy', pt.y.toFixed(1));
+        dot.setAttribute('r', '3.8');
+        dot.setAttribute('fill', color);
+        dot.setAttribute('stroke', '#FFFFFF');
+        dot.setAttribute('stroke-width', '1.5');
+        dot.style.cursor = 'pointer';
+        pointsGroup.appendChild(dot);
+      });
 
-      const hit = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      hit.setAttribute('cx', p.x.toFixed(1));
-      hit.setAttribute('cy', p.y.toFixed(1));
-      hit.setAttribute('r', '16');
+      const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      hit.setAttribute('x', (p.x - 18).toFixed(1));
+      hit.setAttribute('y', String(topY));
+      hit.setAttribute('width', '36');
+      hit.setAttribute('height', String(baseY - topY));
       hit.setAttribute('fill', 'transparent');
       hit.style.cursor = 'pointer';
 
       const showTip = () => {
-        document.getElementById('ctWeek').textContent = p.week;
-        document.getElementById('ctVal').textContent = p.value.toLocaleString();
+        document.getElementById('ctWeek').textContent = row.week;
+        document.getElementById('ctVal').textContent = row.borrowed.toLocaleString();
+        const retEl = document.getElementById('ctReturned');
+        const ovdEl = document.getElementById('ctOverdue');
+        if (retEl) retEl.textContent = row.returned.toLocaleString();
+        if (ovdEl) ovdEl.textContent = row.overdue.toLocaleString();
         tooltip.classList.remove('hidden');
         const pctX = (p.x / 460) * 100;
         const pctY = (p.y / 176) * 100;
-        tooltip.style.left = pctX > 72 ? `calc(${pctX}% - 115px)` : `calc(${pctX}% + 10px)`;
+        tooltip.style.left = pctX > 68 ? `calc(${pctX}% - 135px)` : `calc(${pctX}% + 10px)`;
         tooltip.style.top = `${Math.max(2, pctY - 22)}%`;
       };
 
       hit.addEventListener('mouseenter', showTip);
       hit.addEventListener('click', showTip);
-
-      pointsGroup.appendChild(dot);
       pointsGroup.appendChild(hit);
     });
 
@@ -144,23 +219,32 @@
               </button>
             </div>
           </div>
+          <div class="flex flex-wrap items-center gap-3 text-[12px] text-[#4B5563] mb-3">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#14532D]"></span>Borrowed</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#0284C7]"></span>Returned</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#DC2626]"></span>Overdue</span>
+          </div>
           <div id="circChartContainer" class="relative flex-1 min-h-[210px]">
             <svg id="circChart" viewBox="0 0 460 176" class="w-full h-full overflow-visible" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Circulation Overview Chart">
               <defs>
                 <linearGradient id="circAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#14532D" stop-opacity="0.22" />
+                  <stop offset="0%" stop-color="#14532D" stop-opacity="0.16" />
                   <stop offset="100%" stop-color="#14532D" stop-opacity="0.01" />
                 </linearGradient>
               </defs>
               <g id="circYAxisGroup" font-size="12" fill="#6B7280" text-anchor="end" font-family="Inter, sans-serif"></g>
               <path id="circAreaPath" fill="url(#circAreaGrad)" />
               <path id="circLinePath" fill="none" stroke="#14532D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              <path id="circReturnedLinePath" fill="none" stroke="#0284C7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              <path id="circOverdueLinePath" fill="none" stroke="#DC2626" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
               <g id="circPointsGroup"></g>
               <g id="circLabelsGroup" font-size="12" fill="#6B7280" text-anchor="middle" font-family="Inter, sans-serif"></g>
             </svg>
-            <div id="circTooltip" class="pointer-events-none hidden absolute z-30 bg-[#0A3B1E] text-white text-[12px] rounded-[6px] px-2.5 py-1.5 shadow-lg whitespace-nowrap">
+            <div id="circTooltip" class="pointer-events-none hidden absolute z-30 bg-[#0A3B1E] text-white text-[12px] rounded-[6px] px-2.5 py-1.5 shadow-lg whitespace-nowrap space-y-0.5">
               <div id="ctWeek" class="font-medium text-[#BBF7D0]"></div>
-              <div class="mt-0.5 tabular-nums">Circulations: <span id="ctVal" class="font-bold text-white"></span></div>
+              <div class="tabular-nums">Borrowed: <span id="ctVal" class="font-bold text-white"></span></div>
+              <div class="tabular-nums">Returned: <span id="ctReturned" class="font-bold text-[#7DD3FC]"></span></div>
+              <div class="tabular-nums">Overdue: <span id="ctOverdue" class="font-bold text-[#FCA5A5]"></span></div>
             </div>
           </div>
         </div>

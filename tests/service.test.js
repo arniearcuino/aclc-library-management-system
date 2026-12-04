@@ -350,4 +350,51 @@ test('db auth token helpers and AbortController timeout', async () => {
   }
 });
 
+test('overdue fine payment, change calculation, payment slip, and exam-period notification', () => {
+  stateApi.reset();
+  const s = stateApi.get();
+  // Create a loan and mark it overdue with a known past due date
+  const issued = service.issueBook({ title: 'Clean Code', borrower: 'Dela Cruz, Juan', due: 'May 01, 2025' });
+  assert.equal(issued.ok, true);
+  service.toggleLoanStatus(0);
+
+  const fineInfo = service.computeLoanFine(s.borrowedBooks[0], '2025-05-04T00:00:00Z');
+  assert.equal(fineInfo.isOverdue, true);
+  assert.equal(fineInfo.daysOverdue, 3);
+  assert.equal(fineInfo.fineAmount, 30);
+
+  const shortPay = service.returnBook(0, { tendered: 20, referenceDate: '2025-05-04T00:00:00Z' });
+  assert.equal(shortPay.ok, false);
+  assert.match(shortPay.error, /Insufficient cash/);
+
+  const paid = service.returnBook(0, { tendered: 100, referenceDate: '2025-05-04T00:00:00Z' });
+  assert.equal(paid.ok, true);
+  assert.equal(paid.data.fineAmount, 30);
+  assert.equal(paid.data.tendered, 100);
+  assert.equal(paid.data.change, 70);
+  assert.equal(stateApi.get().returnedHistory.length >= 1, true);
+  assert.equal(stateApi.get().kpis.totalFineCollected, 30);
+
+  const slipHtml = documents.generatePaymentReceiptHtml(paid.data);
+  assert.match(slipHtml, /Fine Payment &amp; Return Receipt/);
+  assert.match(slipHtml, /70\.00/);
+
+  const prevNotifCount = stateApi.get().notifications.length;
+  service.updateSettings({
+    loanPeriodDays: 14,
+    overdueFineRate: 15,
+    maxConcurrentLoans: 3,
+    facultyLoanDays: 30,
+    activeExamPeriod: 'Final',
+    syncIntervalSeconds: 300,
+  });
+  assert.equal(stateApi.get().settings.syncIntervalSeconds, 300);
+  assert.equal(stateApi.get().notifications.length, prevNotifCount + 1);
+  assert.equal(stateApi.get().notifications[0].read, false);
+  assert.match(stateApi.get().notifications[0].title, /Final Clearance Active/);
+
+  assert.equal(dbApi.getPendingSyncCount() >= 1, true);
+});
+
+
 

@@ -31,6 +31,56 @@
     return new Date().toISOString();
   }
 
+  function queueSync(table, key, row) {
+    const db = root.ACLCLibrary && root.ACLCLibrary.db;
+    if (db && typeof db.enqueueSync === 'function') {
+      db.enqueueSync(table, key, row);
+    }
+  }
+
+  function bookToSyncRow(book) {
+    return {
+      external_id: book.id,
+      title: book.title,
+      author: book.author,
+      isbn: book.isbn,
+      category: book.category,
+      copies: book.copies,
+      available: book.available,
+      cover_index: book.coverIndex || 1,
+      cover_url: book.coverUrl || '',
+      updated_at: book.updated_at || nowIso(),
+    };
+  }
+
+  function memberToSyncRow(member) {
+    return {
+      external_id: member.id,
+      student_id: member.studentId,
+      name: member.name,
+      dept: member.dept,
+      active_loans: member.activeLoans || 0,
+      status: member.status || 'Active',
+      updated_at: member.updated_at || nowIso(),
+    };
+  }
+
+  function loanToSyncRow(loan, extra = {}) {
+    return {
+      external_id: loan.id,
+      receipt_no: loan.receiptNo || '',
+      title: loan.title,
+      borrower: loan.borrower,
+      borrowed: loan.borrowed,
+      due: loan.due,
+      status: loan.status,
+      cover_index: loan.coverIndex || 1,
+      cover_url: loan.coverUrl || '',
+      updated_at: loan.updated_at || nowIso(),
+      ...extra,
+    };
+  }
+
   function extractTrailingInt(val) {
     const m = String(val || '').match(/(\d+)\s*$/);
     return m ? parseInt(m[1], 10) : 0;
@@ -86,6 +136,7 @@
     s.catalogTitles.unshift(book);
     s.kpis.totalBooks += count;
     s.kpis.availableCount += count;
+    queueSync('books', book.id, bookToSyncRow(book));
     getStateApi().commit();
     return { ok: true, data: book };
   }
@@ -114,6 +165,7 @@
 
     s.kpis.totalBooks = Math.max(0, s.kpis.totalBooks + delta);
     s.kpis.availableCount = Math.max(0, s.kpis.availableCount + availDelta);
+    queueSync('books', book.id, bookToSyncRow(book));
     getStateApi().commit();
     return { ok: true, data: book };
   }
@@ -162,6 +214,7 @@
 
     s.memberList.unshift(member);
     s.kpis.registeredMembers += 1;
+    queueSync('members', member.id, memberToSyncRow(member));
     getStateApi().commit();
     return { ok: true, data: member };
   }
@@ -185,6 +238,7 @@
     if (dept !== undefined) member.dept = String(dept).trim() || member.dept;
     if (status !== undefined) member.status = String(status).trim() || member.status;
     member.updated_at = nowIso();
+    queueSync('members', member.id, memberToSyncRow(member));
 
     getStateApi().commit();
     return { ok: true, data: member };
@@ -250,40 +304,104 @@
 
     if (catalogMatch) {
       catalogMatch.available = Math.max(0, catalogMatch.available - 1);
+      catalogMatch.updated_at = nowIso();
+      queueSync('books', catalogMatch.id, bookToSyncRow(catalogMatch));
     }
     if (memberMatch) {
       memberMatch.activeLoans = (memberMatch.activeLoans || 0) + 1;
+      memberMatch.updated_at = nowIso();
+      queueSync('members', memberMatch.id, memberToSyncRow(memberMatch));
     }
+    queueSync('loans', loan.id, loanToSyncRow(loan));
 
     getStateApi().commit();
     return { ok: true, data: loan };
   }
 
-  function returnBook(idx) {
+  function computeLoanFine(loan, referenceDate) {
+    const s = getStateApi().get();
+    if (!loan || loan.status !== 'Overdue') {
+      const fineRate = Number((s.settings && s.settings.overdueFineRate) ?? (root.ACLCLibrary.config?.defaults?.overdueFineRate ?? 10));
+      return { isOverdue: false, daysOverdue: 0, fineRate, fineAmount: 0 };
+    }
+    const fineRate = Number((s.settings && s.settings.overdueFineRate) ?? (root.ACLCLibrary.config?.defaults?.overdueFineRate ?? 10));
+    const daysOverdue = computeDaysOverdue(loan.due, referenceDate);
+    return {
+      isOverdue: true,
+      daysOverdue,
+      fineRate,
+      fineAmount: daysOverdue * fineRate,
+    };
+  }
+
+  function returnBook(idx, options = {}) {
     const s = getStateApi().get();
     const index = Number(idx);
     if (!Number.isInteger(index) || index < 0 || index >= s.borrowedBooks.length) {
       return { ok: false, error: 'Loan record not found.' };
     }
 
+    const target = s.borrowedBooks[index];
+    const fineInfo = computeLoanFine(target, options.referenceDate);
+    const fineAmount = options.waiveFine ? 0 : fineInfo.fineAmount;
+    let tendered = null;
+    let change = 0;
+
+    if (fineInfo.isOverdue && fineAmount > 0 && options.tendered !== undefined && options.tendered !== null && options.tendered !== '') {
+      const tenderedNum = Number(options.tendered);
+      if (Number.isNaN(tenderedNum) || tenderedNum < fineAmount) {
+        return {
+          ok: false,
+          error: `Insufficient cash received. Fine due is ₱${fineAmount.toLocaleString()}.`,
+        };
+      }
+      tendered = tenderedNum;
+      change = Math.max(0, tenderedNum - fineAmount);
+    }
+
     const [removed] = s.borrowedBooks.splice(index, 1);
+    const returnedAt = nowIso();
     s.kpis.booksBorrowedCount = Math.max(0, s.kpis.booksBorrowedCount - 1);
     s.kpis.availableCount += 1;
     if (removed.status === 'Overdue') {
       s.kpis.overdueCount = Math.max(0, s.kpis.overdueCount - 1);
     }
+    if (fineAmount > 0) {
+      s.kpis.totalFineCollected = (Number(s.kpis.totalFineCollected) || 0) + fineAmount;
+    }
+
+    const returnedRecord = {
+      ...removed,
+      status: 'Returned',
+      returnedAt,
+      daysOverdue: fineInfo.daysOverdue,
+      fineRate: fineInfo.fineRate,
+      fineAmount,
+      tendered: tendered !== null ? tendered : fineAmount,
+      change,
+    };
+    s.returnedHistory = Array.isArray(s.returnedHistory) ? s.returnedHistory : [];
+    s.returnedHistory.unshift(returnedRecord);
+    if (s.returnedHistory.length > 500) {
+      s.returnedHistory.length = 500;
+    }
 
     const catalogMatch = findCatalogBookByTitle(s, removed.title);
     if (catalogMatch) {
       catalogMatch.available = Math.min(catalogMatch.copies, catalogMatch.available + 1);
+      catalogMatch.updated_at = returnedAt;
+      queueSync('books', catalogMatch.id, bookToSyncRow(catalogMatch));
     }
     const memberMatch = findMemberByName(s, removed.borrower);
     if (memberMatch) {
       memberMatch.activeLoans = Math.max(0, (memberMatch.activeLoans || 0) - 1);
+      memberMatch.updated_at = returnedAt;
+      queueSync('members', memberMatch.id, memberToSyncRow(memberMatch));
     }
 
+    queueSync('loans', removed.id, loanToSyncRow(removed, { status: 'Returned', returned_at: returnedAt, updated_at: returnedAt }));
     getStateApi().commit();
-    return { ok: true, data: removed };
+    return { ok: true, data: returnedRecord };
   }
 
   function renewLoan(idx, extraDays = 7) {
@@ -304,6 +422,7 @@
       s.kpis.overdueCount = Math.max(0, s.kpis.overdueCount - 1);
     }
     loan.updated_at = nowIso();
+    queueSync('loans', loan.id, loanToSyncRow(loan));
 
     getStateApi().commit();
     return { ok: true, data: loan };
@@ -322,6 +441,7 @@
       s.kpis.overdueCount += 1;
     }
     loan.updated_at = nowIso();
+    queueSync('loans', loan.id, loanToSyncRow(loan));
 
     getStateApi().commit();
     return { ok: true, data: loan };
@@ -349,6 +469,15 @@
 
     s.reservations.unshift(reservation);
     s.kpis.reservedCount = (s.kpis.reservedCount || 0) + 1;
+    queueSync('reservations', reservation.id, {
+      external_id: reservation.id,
+      title: reservation.title,
+      requester: reservation.requester,
+      dept: reservation.dept,
+      requested_date: reservation.requestedDate,
+      status: reservation.status,
+      updated_at: reservation.updated_at,
+    });
     getStateApi().commit();
     return { ok: true, data: reservation };
   }
@@ -394,14 +523,41 @@
     return { ok: true };
   }
 
-  function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays, activeExamPeriod }) {
+  function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays, activeExamPeriod, syncIntervalSeconds }) {
     const s = getStateApi().get();
+    const prevExamPeriod = s.settings.activeExamPeriod || 'Midterm';
     s.settings.loanPeriodDays = Math.max(1, parseInt(loanPeriodDays, 10) || 14);
     s.settings.overdueFineRate = Math.max(0, parseFloat(overdueFineRate) || 0);
     s.settings.maxConcurrentLoans = Math.max(1, parseInt(maxConcurrentLoans, 10) || 3);
     s.settings.facultyLoanDays = Math.max(1, parseInt(facultyLoanDays, 10) || 30);
+    if (syncIntervalSeconds !== undefined) {
+      const parsedSync = parseInt(syncIntervalSeconds, 10);
+      s.settings.syncIntervalSeconds = Number.isNaN(parsedSync) ? 120 : Math.max(0, parsedSync);
+    } else if (s.settings.syncIntervalSeconds === undefined) {
+      s.settings.syncIntervalSeconds = 120;
+    }
+
     if (activeExamPeriod !== undefined && String(activeExamPeriod).trim()) {
-      s.settings.activeExamPeriod = String(activeExamPeriod).trim();
+      const nextPeriod = String(activeExamPeriod).trim();
+      s.settings.activeExamPeriod = nextPeriod;
+      if (nextPeriod !== prevExamPeriod) {
+        const overdueAccounts = (s.borrowedBooks || []).filter((b) => b.status === 'Overdue').length;
+        s.notifications = Array.isArray(s.notifications) ? s.notifications : [];
+        s.notifications.unshift({
+          id: genId('notif'),
+          title: `${nextPeriod} Clearance Active`,
+          detail:
+            overdueAccounts > 0
+              ? `${overdueAccounts} overdue loan(s) flagged for ${nextPeriod} semester clearance.`
+              : `All accounts currently clear for ${nextPeriod} exams.`,
+          time: 'Just now',
+          read: false,
+          type: 'clearance',
+        });
+        if (s.notifications.length > 30) {
+          s.notifications.length = 30;
+        }
+      }
     }
     s.settings.updated_at = nowIso();
     getStateApi().commit();
@@ -657,6 +813,7 @@
     markAllNotificationsRead,
     updateSettings,
     checkClearance,
+    computeLoanFine,
     lookupIsbn,
     generateOverdueNotices,
     syncSequenceCounters,

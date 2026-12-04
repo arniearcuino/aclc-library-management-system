@@ -38,13 +38,34 @@
             <div class="py-4 flex items-center justify-between gap-4">
               <div>
                 <label for="settingExamPeriod" class="font-medium text-[#111827] block">Active Exam Period</label>
-                <div class="text-[12px] text-[#6B7280]">Displayed on semester clearance checks</div>
+                <div class="text-[12px] text-[#6B7280]">Displayed on semester clearance checks &amp; triggers alert</div>
               </div>
               <select id="settingExamPeriod" class="h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] font-medium text-[#111827] bg-white focus:outline-none focus:border-[#14532D]">
                 ${['Prelim', 'Midterm', 'Pre-Final', 'Final']
                   .map((p) => `<option value="${p}" ${(settings.activeExamPeriod || 'Midterm') === p ? 'selected' : ''}>${p}</option>`)
                   .join('')}
               </select>
+            </div>
+            <div class="py-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <label for="settingSyncInterval" class="font-medium text-[#111827] block">Cloud Bulk Sync Interval</label>
+                <div class="text-[12px] text-[#6B7280]">Coalesces edits in batches of 500 rows (<span id="pendingSyncCount" class="tabular-nums font-medium text-[#111827]">${root.ACLCLibrary.db?.getPendingSyncCount ? root.ACLCLibrary.db.getPendingSyncCount() : 0}</span> pending)</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <select id="settingSyncInterval" class="h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] font-medium text-[#111827] bg-white focus:outline-none focus:border-[#14532D]">
+                  ${[
+                    { val: 30, label: 'Every 30s' },
+                    { val: 120, label: 'Every 2 min' },
+                    { val: 300, label: 'Every 5 min' },
+                    { val: 0, label: 'Manual only' },
+                  ]
+                    .map((opt) => `<option value="${opt.val}" ${Number(settings.syncIntervalSeconds ?? 120) === opt.val ? 'selected' : ''}>${opt.label}</option>`)
+                    .join('')}
+                </select>
+                <button type="button" id="syncNowBtn" class="tactile-secondary h-[38px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+                  Sync Now
+                </button>
+              </div>
             </div>
           </div>
 
@@ -96,10 +117,41 @@
         maxConcurrentLoans: document.getElementById('settingMaxLoans').value,
         facultyLoanDays: document.getElementById('settingFacultyDays').value,
         activeExamPeriod: document.getElementById('settingExamPeriod').value,
+        syncIntervalSeconds: document.getElementById('settingSyncInterval').value,
       });
       dirtyHandle.refresh();
+      if (typeof root.ACLCLibrary.renderNotifications === 'function') {
+        root.ACLCLibrary.renderNotifications();
+      }
+      if (typeof root.ACLCLibrary.rescheduleBulkSync === 'function') {
+        root.ACLCLibrary.rescheduleBulkSync();
+      }
       ui.showToast('Library policy saved');
     });
+
+    const syncNowBtn = document.getElementById('syncNowBtn');
+    if (syncNowBtn) {
+      syncNowBtn.addEventListener('click', async () => {
+        const { db } = root.ACLCLibrary;
+        if (!db || !db.isSupabaseConnected || !db.isSupabaseConnected()) {
+          ui.showToast('Sign in with Supabase to sync cloud data.', 'error');
+          return;
+        }
+        syncNowBtn.disabled = true;
+        syncNowBtn.textContent = 'Syncing…';
+        try {
+          const flushRes = await db.flushSyncQueue(500);
+          await db.syncFromSupabase();
+          const countEl = document.getElementById('pendingSyncCount');
+          if (countEl) countEl.textContent = String(db.getPendingSyncCount());
+          ui.syncKpis();
+          ui.showToast(`Cloud sync complete (${flushRes.flushed || 0} pushed)`);
+        } finally {
+          syncNowBtn.disabled = false;
+          syncNowBtn.textContent = 'Sync Now';
+        }
+      });
+    }
 
     document.getElementById('resetDemoDataBtn').addEventListener('click', () => {
       state.reset();

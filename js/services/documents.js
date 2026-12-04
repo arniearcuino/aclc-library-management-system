@@ -142,6 +142,49 @@
     return wrapPrintShell('Borrowing Receipt', body);
   }
 
+  function generatePaymentReceiptHtml(record) {
+    if (!record) return '';
+    const fineAmount = Number(record.fineAmount || 0);
+    const tendered = Number(record.tendered !== undefined ? record.tendered : fineAmount);
+    const change = Number(record.change !== undefined ? record.change : Math.max(0, tendered - fineAmount));
+    const daysOverdue = Number(record.daysOverdue || 0);
+    const fineRate = Number(record.fineRate || 0);
+
+    const body = `
+      <div class="meta-grid">
+        <div><div class="meta-lbl">Receipt No.</div><div class="meta-val">${esc(record.receiptNo || record.id || '—')}</div></div>
+        <div><div class="meta-lbl">Settlement Status</div><div class="meta-val"><span class="badge badge-ok">PAID &amp; RETURNED</span></div></div>
+        <div><div class="meta-lbl">Borrower</div><div class="meta-val">${esc(record.borrower)}</div></div>
+        <div><div class="meta-lbl">Book Title</div><div class="meta-val">${esc(record.title)}</div></div>
+        <div><div class="meta-lbl">Date Borrowed</div><div class="meta-val">${esc(record.borrowed)}</div></div>
+        <div><div class="meta-lbl">Due Date</div><div class="meta-val">${esc(record.due)}</div></div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Description</th><th class="num">Amount (PHP)</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Overdue Fine (${daysOverdue} day${daysOverdue === 1 ? '' : 's'} × ₱${fineRate.toLocaleString()}/day)</td>
+            <td class="num">₱${fineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          </tr>
+          <tr>
+            <td>Cash Received</td>
+            <td class="num">₱${tendered.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          </tr>
+          <tr>
+            <td><strong>Change</strong></td>
+            <td class="num"><strong>₱${change.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:12px;color:#4B5563;margin-top:10px;">
+        Overdue balance settled and item returned to circulation. Account cleared for this loan.
+      </p>
+    `;
+    return wrapPrintShell('Fine Payment & Return Receipt', body);
+  }
+
   function generateOverdueStatementHtml(report) {
     const records = (report && report.records) || [];
     const fineRate = Number((report && report.fineRate) ?? 10);
@@ -287,6 +330,7 @@
   const documents = {
     generateClearanceSlipHtml,
     generateBorrowingReceiptHtml,
+    generatePaymentReceiptHtml,
     generateOverdueStatementHtml,
     generateCode128Svg,
     generateBarcodeLabelHtml,

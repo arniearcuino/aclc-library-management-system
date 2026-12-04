@@ -14,6 +14,17 @@
     const unreadCount = s.notifications.filter((n) => !n.read).length;
     dotEl.classList.toggle('hidden', unreadCount === 0);
 
+    const notifBtn = document.getElementById('notifBtn');
+    if (notifBtn) {
+      notifBtn.classList.toggle('bell-sway', unreadCount > 0);
+      notifBtn.classList.toggle('bg-[#FEF2F2]', unreadCount > 0);
+      notifBtn.classList.toggle('border-[#FECACA]', unreadCount > 0);
+      notifBtn.classList.toggle('text-[#DC2626]', unreadCount > 0);
+      notifBtn.classList.toggle('bg-white', unreadCount === 0);
+      notifBtn.classList.toggle('border-[#DCE4DF]', unreadCount === 0);
+      notifBtn.classList.toggle('text-[#374151]', unreadCount === 0);
+    }
+
     if (s.notifications.length === 0) {
       listEl.innerHTML = `<div class="px-4 py-4 text-[12.5px] text-[#6B7280]">No notifications.</div>`;
       return;
@@ -321,11 +332,20 @@
     document.getElementById('drawerReturnBtn').addEventListener('click', () => {
       const idx = state.getUi().selectedLoanIdx;
       if (idx === null || idx === undefined) return;
-      const res = service.returnBook(idx);
-      if (res.ok) {
-        ui.syncKpis();
-        renderActivePanel();
-        panels.dashboard.render();
+      const cashInput = document.getElementById('drawerCashTendered');
+      const res = service.returnBook(idx, cashInput ? { tendered: cashInput.value } : {});
+      if (!res.ok) {
+        ui.showToast(res.error || 'Unable to process return.', 'error');
+        return;
+      }
+      ui.syncKpis();
+      renderActivePanel();
+      panels.dashboard.render();
+      if (res.data.fineAmount > 0) {
+        ui.showToast(
+          `Returned "${res.data.title}" · Fine ₱${Number(res.data.fineAmount).toLocaleString()} · Change ₱${Number(res.data.change || 0).toLocaleString()}`
+        );
+      } else {
         ui.showToast(`Returned "${res.data.title}"`);
       }
       state.setUi({ selectedLoanIdx: null });
@@ -1302,6 +1322,22 @@
       ui.showToast(`Filtered by scan: ${code}`);
     }
 
+    let bulkSyncTimer = null;
+    function rescheduleBulkSync() {
+      if (bulkSyncTimer) {
+        clearInterval(bulkSyncTimer);
+        bulkSyncTimer = null;
+      }
+      const intervalSec = Number(state.get().settings?.syncIntervalSeconds ?? 120);
+      if (intervalSec > 0 && db && db.isSupabaseConnected && db.isSupabaseConnected()) {
+        bulkSyncTimer = setInterval(() => {
+          db.flushSyncQueue(500);
+        }, intervalSec * 1000);
+      }
+    }
+    root.ACLCLibrary.rescheduleBulkSync = rescheduleBulkSync;
+    root.ACLCLibrary.renderNotifications = renderNotificationsPopover;
+
     function connectScannerAndSync() {
       if (root.ACLCLibrary.scannerBridge) {
         root.ACLCLibrary.scannerBridge.connect({
@@ -1313,6 +1349,16 @@
         });
       }
       syncFromBackend();
+      if (db && db.isSupabaseConnected && db.isSupabaseConnected()) {
+        db.syncFromSupabase().then((ok) => {
+          if (ok) {
+            ui.syncKpis();
+            renderActivePanel();
+            panels.dashboard.render();
+          }
+        });
+        rescheduleBulkSync();
+      }
     }
 
     const needsAuth = Boolean(db && db.isAuthRequired && db.isAuthRequired() && !db.getAuthToken());
