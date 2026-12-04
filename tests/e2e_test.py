@@ -206,9 +206,9 @@ def run_tests():
         page.select_option("#circulationPeriod", "thisSemester")
         assert page.locator("#circLinePath").get_attribute("d") is not None
         with page.expect_download() as download_info:
-            page.click("#exportCsvBtn")
+            page.click("#exportWordBtn")
         download = download_info.value
-        assert download.suggested_filename == "aclc-library-circulation.csv"
+        assert download.suggested_filename == "aclc-library-report.doc"
 
         # 11. Settings Panel (Dirty Save Policy + Reset Sample Data + Danger Zone)
         page.click("button[data-nav='Settings']")

@@ -175,26 +175,83 @@
     container.onmouseleave = () => tooltip.classList.add('hidden');
   }
 
-  function exportLoansCsv() {
+  function escHtml(v) {
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function exportWordReport() {
     const { state, ui } = root.ACLCLibrary;
     const s = state.get();
-    const header = ['Title', 'Borrower', 'Borrowed', 'Due', 'Status'];
-    const rows = s.borrowedBooks.map((b) =>
-      [b.title, b.borrower, b.borrowed, b.due, b.status]
-        .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
-        .join(',')
-    );
-    const csv = [header.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const appName = root.ACLCLibrary?.config?.appName || 'ACLC College Ormoc City Library';
+    const today = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+    const periodEl = document.getElementById('circulationPeriod');
+    const periodLabel = periodEl && periodEl.selectedOptions[0] ? periodEl.selectedOptions[0].textContent : 'This Month';
+
+    const loanRows = (s.borrowedBooks || [])
+      .map(
+        (b) => `<tr>
+          <td>${escHtml(b.title)}</td>
+          <td>${escHtml(b.borrower)}</td>
+          <td>${escHtml(b.borrowed)}</td>
+          <td>${escHtml(b.due)}</td>
+          <td>${escHtml(b.status)}</td>
+        </tr>`
+      )
+      .join('') || '<tr><td colspan="5">No active circulation records.</td></tr>';
+
+    const docHtml = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="UTF-8" />
+  <title>Library Circulation Report</title>
+  <style>
+    body { font-family: Calibri, Arial, sans-serif; color: #111827; font-size: 11pt; }
+    h1 { color: #14532D; font-size: 16pt; margin-bottom: 2pt; }
+    .sub { color: #6B7280; font-size: 10pt; margin-bottom: 14pt; }
+    h2 { color: #111827; font-size: 12.5pt; margin-top: 14pt; margin-bottom: 6pt; border-bottom: 1px solid #D1D5DB; padding-bottom: 3pt; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6pt; font-size: 10pt; }
+    th, td { border: 1px solid #D1D5DB; padding: 5pt 7pt; text-align: left; }
+    th { background-color: #F3F4F6; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>${escHtml(appName)}</h1>
+  <div class="sub">Circulation &amp; Collection Report (${escHtml(periodLabel)}) &middot; Generated ${escHtml(today)}</div>
+  <h2>Collection Status Summary</h2>
+  <table>
+    <thead><tr><th>Metric</th><th>Count</th></tr></thead>
+    <tbody>
+      <tr><td>Total Books</td><td>${(s.kpis.totalBooks || 0).toLocaleString()}</td></tr>
+      <tr><td>Available Copies</td><td>${(s.kpis.availableCount || 0).toLocaleString()}</td></tr>
+      <tr><td>Currently Borrowed</td><td>${(s.kpis.booksBorrowedCount || 0).toLocaleString()}</td></tr>
+      <tr><td>Reserved</td><td>${(s.kpis.reservedCount || 0).toLocaleString()}</td></tr>
+      <tr><td>Overdue Loans</td><td>${(s.kpis.overdueCount || 0).toLocaleString()}</td></tr>
+      <tr><td>Returned (Recorded)</td><td>${((s.returnedHistory && s.returnedHistory.length) || 0).toLocaleString()}</td></tr>
+      <tr><td>Fines Collected</td><td>&#8369;${Number(s.kpis.totalFineCollected || 0).toLocaleString()}</td></tr>
+    </tbody>
+  </table>
+  <h2>Active Circulation Records</h2>
+  <table>
+    <thead><tr><th>Book Title</th><th>Borrower</th><th>Borrowed</th><th>Due Date</th><th>Status</th></tr></thead>
+    <tbody>${loanRows}</tbody>
+  </table>
+</body>
+</html>`;
+
+    const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'aclc-library-circulation.csv';
+    a.download = 'aclc-library-report.doc';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    ui.showToast('Exported circulation CSV');
+    ui.showToast('Exported Word report (.doc)');
   }
 
   function render(container) {
@@ -214,8 +271,8 @@
                 <option value="lastMonth" ${period === 'lastMonth' ? 'selected' : ''}>Last Month</option>
                 <option value="thisSemester" ${period === 'thisSemester' ? 'selected' : ''}>This Semester</option>
               </select>
-              <button type="button" id="exportCsvBtn" class="tactile-secondary px-3 py-1.5 rounded-[6px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
-                Export CSV
+              <button type="button" id="exportWordBtn" class="tactile-secondary px-3 py-1.5 rounded-[6px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+                Export Word
               </button>
             </div>
           </div>
@@ -278,7 +335,7 @@
       state.setUi({ reportsPeriod: e.target.value });
       renderChart(e.target.value);
     });
-    document.getElementById('exportCsvBtn').addEventListener('click', exportLoansCsv);
+    document.getElementById('exportWordBtn').addEventListener('click', exportWordReport);
   }
 
   root.ACLCLibrary = root.ACLCLibrary || {};
