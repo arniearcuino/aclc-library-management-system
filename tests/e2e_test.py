@@ -114,7 +114,8 @@ def run_tests():
 
         page.click("#profileBtn")
         assert page.locator("#profileDropdown").is_visible()
-        page.click("#openCalendarFromProfile")
+        assert page.locator("#logoutBtn").is_visible()
+        page.click("#openCalendarBtn")
         assert page.locator("#calendarDrawer").evaluate("el => el.classList.contains('is-open')")
         page.keyboard.press("Escape")
 

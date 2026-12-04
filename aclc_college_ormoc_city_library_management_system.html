@@ -200,10 +200,8 @@
 
             <div class="relative">
               <button id="profileBtn" type="button" class="min-h-[44px] flex items-center gap-2.5 px-2 rounded-[8px] hover:bg-white/60 transition-colors text-left">
-                <span class="w-8 h-8 rounded-full bg-[#0A3B1E] text-white text-[12px] font-semibold flex items-center justify-center shrink-0">
-                  LA
-                </span>
-                <span class="hidden sm:block text-[13px] font-semibold text-[#0A3B1E]">Librarian Admin</span>
+                <img id="profileAvatarImg" src="./assets/avatars/avatar-1.png" alt="Librarian Admin" width="32" height="32" class="w-8 h-8 rounded-full object-cover border border-[#0A3B1E]/20 shrink-0" />
+                <span id="profileNameLabel" class="hidden sm:block text-[13px] font-semibold text-[#0A3B1E]">Librarian Admin</span>
                 <svg class="w-4 h-4 text-[#0A3B1E] hidden sm:inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
@@ -211,13 +209,10 @@
 
               <div id="profileDropdown" class="hidden absolute right-0 mt-2 w-[210px] bg-white border border-[#E5ECE7] rounded-[10px] shadow-lg z-50 overflow-hidden text-[13px]">
                 <div class="px-4 py-3 border-b border-[#EEF2EF]">
-                  <div class="font-semibold text-[#111827]">Librarian Admin</div>
-                  <div class="text-[12px] text-[#6B7280]">Head Librarian</div>
+                  <div id="profileDropdownName" class="font-semibold text-[#111827]">Librarian Admin</div>
+                  <div id="profileDropdownRole" class="text-[12px] text-[#6B7280] truncate">Head Librarian</div>
                 </div>
                 <div class="p-1.5">
-                  <button type="button" data-jump-nav="Settings" class="w-full text-left px-3 py-2 rounded-[6px] text-[#374151] hover:bg-[#F5F7F5] font-medium">Library Settings</button>
-                  <button type="button" id="openCalendarFromProfile" class="w-full text-left px-3 py-2 rounded-[6px] text-[#374151] hover:bg-[#F5F7F5] font-medium">Academic Calendar</button>
-                  <div class="my-1 border-t border-[#EEF2EF]"></div>
                   <button type="button" id="logoutBtn" class="w-full text-left px-3 py-2 rounded-[6px] text-[#B91C1C] hover:bg-[#FEF5F5] font-medium">Sign Out</button>
                 </div>
               </div>
@@ -829,11 +824,15 @@
         </div>
 
         <div class="space-y-3">
-          <label for="importExcelFileInput" class="flex flex-col items-center justify-center gap-1.5 border border-dashed border-[#CBD5CF] rounded-[10px] py-5 px-4 bg-[#FAFBF9] hover:bg-[#F3F6F4] cursor-pointer text-center">
-            <span class="font-medium text-[#111827]">Select SpreadsheetML (.xls) file</span>
-            <span id="importExcelFileName" class="text-[12px] text-[#6B7280]">New vs. duplicate records are previewed before saving</span>
-            <input id="importExcelFileInput" type="file" accept=".xls,.xml" class="sr-only" />
-          </label>
+          <div class="flex flex-col items-center justify-center gap-2 border border-dashed border-[#CBD5CF] rounded-[10px] py-5 px-4 bg-[#FAFBF9] text-center">
+            <div class="font-medium text-[#111827]">Import SpreadsheetML (.xls)</div>
+            <div id="importExcelFileName" class="text-[12px] text-[#6B7280]">New vs. duplicate records are previewed before saving</div>
+            <div class="flex flex-wrap items-center justify-center gap-2 mt-1">
+              <button type="button" id="chooseExcelFileBtn" class="tactile-secondary min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] bg-white font-medium text-[#14532D] hover:bg-[#F5F7F5]">Browse .xls File</button>
+              <a href="./ACLC_Ormoc_Library_Test_Workbook.xls" download class="min-h-[40px] px-3 inline-flex items-center text-[12.5px] font-medium text-[#4B5563] hover:text-[#111827] hover:underline">Download sample .xls</a>
+            </div>
+            <input id="importExcelFileInput" type="file" accept=".xls,.xml" class="hidden" />
+          </div>
           <div id="excelImportPreviewBox" class="hidden border border-[#E5ECE7] rounded-[8px] p-3.5 bg-[#FAFBF9] text-[12.5px] space-y-1.5"></div>
           <div class="flex items-center justify-between gap-2.5 pt-1">
             <button type="button" id="revertExcelImportBtn" class="hidden tactile-secondary min-h-[44px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[#B91C1C] font-medium hover:bg-[#FEF5F5]">Revert Import</button>

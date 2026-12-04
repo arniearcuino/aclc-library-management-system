@@ -389,10 +389,13 @@
       });
     });
 
-    document.getElementById('openCalendarFromProfile').addEventListener('click', () => {
-      profileDropdown.classList.add('hidden');
-      ui.openModal('calendarDrawer');
-    });
+    const openCalProfile = document.getElementById('openCalendarFromProfile');
+    if (openCalProfile) {
+      openCalProfile.addEventListener('click', () => {
+        profileDropdown.classList.add('hidden');
+        ui.openModal('calendarDrawer');
+      });
+    }
 
     const logoutBtn = document.getElementById('logoutBtn');
     if (logoutBtn) {
@@ -1147,11 +1150,10 @@
     const openScannerBtn = document.getElementById('openScannerBridgeBtn');
     if (openScannerBtn) {
       openScannerBtn.addEventListener('click', () => {
-        const urlInput = document.getElementById('scannerUrlText');
-        if (urlInput && root.ACLCLibrary.scannerBridge) {
-          urlInput.value = root.ACLCLibrary.scannerBridge.getScannerPageUrl();
-        }
-        ui.openModal('scannerBridgeModal');
+        const url = root.ACLCLibrary.scannerBridge
+          ? root.ACLCLibrary.scannerBridge.getScannerPageUrl()
+          : '/scan';
+        window.open(url, '_blank', 'noopener');
       });
     }
 
@@ -1230,7 +1232,11 @@
       });
     }
 
+    const chooseExcelBtn = document.getElementById('chooseExcelFileBtn');
     const importExcelInput = document.getElementById('importExcelFileInput');
+    if (chooseExcelBtn && importExcelInput) {
+      chooseExcelBtn.addEventListener('click', () => importExcelInput.click());
+    }
     if (importExcelInput && root.ACLCLibrary.excel) {
       importExcelInput.addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
@@ -1363,6 +1369,16 @@
             return;
           }
           if (db && token) db.setAuthToken(token);
+          const pickAvatar = (em) => {
+            const str = String(em || 'librarian');
+            let hash = 0;
+            for (let i = 0; i < str.length; i += 1) hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+            return `./assets/avatars/avatar-${(hash % 5) + 1}.png`;
+          };
+          const avatarImg = document.getElementById('profileAvatarImg');
+          if (avatarImg && email) avatarImg.src = pickAvatar(email);
+          const roleEl = document.getElementById('profileDropdownRole');
+          if (roleEl && email) roleEl.textContent = email;
           if (appShell) appShell.classList.remove('hidden');
           ui.closeModal('authGateModal');
           ui.syncKpis();

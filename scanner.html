@@ -23,7 +23,10 @@
         <p class="text-[12px] text-[#A7C4B2]">ACLC College Ormoc City Library</p>
       </div>
     </div>
-    <span id="connStatus" class="text-[12px] font-medium px-2.5 py-1 rounded-full bg-white/15 text-[#E6F4E6]">Ready</span>
+    <div class="flex items-center gap-2">
+      <span id="connStatus" class="text-[12px] font-medium px-2.5 py-1 rounded-full bg-white/15 text-[#E6F4E6]">Ready</span>
+      <button id="scannerLogoutBtn" type="button" class="hidden text-[12px] font-medium px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors">Sign Out</button>
+    </div>
   </header>
 
   <main class="flex-1 w-full max-w-[460px] mx-auto px-4 py-5 space-y-5">
@@ -124,6 +127,7 @@
 
   <div id="toast" class="toast-el fixed bottom-5 right-5 z-50 bg-[#0A3B1E] text-white text-[13px] font-medium px-4 py-2.5 rounded-[8px] shadow-lg" role="status" aria-live="polite"></div>
 
+  <script defer src="/env.js"></script>
   <script defer src="./config/env.local.js"></script>
   <script defer src="./config/env.js"></script>
   <script>
@@ -235,6 +239,12 @@
       }
 
       async function checkAuthGate() {
+        const cfg = window.ACLCLibrary && window.ACLCLibrary.config;
+        const logoutBtn = document.getElementById('scannerLogoutBtn');
+        if (cfg && cfg.authRequired && !getToken()) {
+          document.getElementById('scannerAuthGate').classList.remove('hidden');
+          document.getElementById('scannerWorkspace').classList.add('hidden');
+        }
         if (!/^https?:$/.test(window.location.protocol)) return;
         try {
           const token = getToken();
@@ -243,6 +253,9 @@
           if (res.status === 401) {
             document.getElementById('scannerAuthGate').classList.remove('hidden');
             document.getElementById('scannerWorkspace').classList.add('hidden');
+            if (logoutBtn) logoutBtn.classList.add('hidden');
+          } else if (res.ok && token && logoutBtn) {
+            logoutBtn.classList.remove('hidden');
           }
         } catch (_) {
           // Offline/local fallback
@@ -287,11 +300,39 @@
               if (token) setToken(token);
               document.getElementById('scannerAuthGate').classList.add('hidden');
               document.getElementById('scannerWorkspace').classList.remove('hidden');
+              const logoutBtn = document.getElementById('scannerLogoutBtn');
+              if (logoutBtn) logoutBtn.classList.remove('hidden');
               showToast('Signed in');
             } catch (_) {
               errEl.textContent = 'Server unreachable';
               errEl.classList.remove('hidden');
             }
+          });
+        }
+
+        const scannerLogoutBtn = document.getElementById('scannerLogoutBtn');
+        if (scannerLogoutBtn) {
+          scannerLogoutBtn.addEventListener('click', async () => {
+            const cfg = window.ACLCLibrary && window.ACLCLibrary.config;
+            const token = getToken();
+            try {
+              if (cfg && typeof cfg.hasSupabaseAuth === 'function' && cfg.hasSupabaseAuth() && token) {
+                await fetch(`${cfg.supabaseUrl.replace(/\/$/, '')}/auth/v1/logout`, {
+                  method: 'POST',
+                  headers: { apikey: cfg.supabaseAnonKey, Authorization: `Bearer ${token}` },
+                });
+              } else {
+                await fetch('/api/auth/logout', {
+                  method: 'POST',
+                  headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+              }
+            } catch (_) {}
+            setToken('');
+            scannerLogoutBtn.classList.add('hidden');
+            document.getElementById('scannerAuthGate').classList.remove('hidden');
+            document.getElementById('scannerWorkspace').classList.add('hidden');
+            showToast('Signed out');
           });
         }
 

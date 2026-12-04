@@ -139,19 +139,23 @@ def run_tests():
             page.click("#issueBookForm button[type='submit']")
             assert "De La Cruz, Jose P. Jr." in page.locator("#borrowedTableBody").inner_text()
 
-            # 6. Phone-as-Wireless-Scanner (Desktop Simulate Scan + Mobile scanner.html -> SSE -> Desktop)
-            page.click("#openScannerBridgeBtn")
-            expect(page.locator("#scannerUrlText")).to_have_value(f"{base_url}/scan")
-            page.fill("#simScanCode", "2022-0104")
-            page.select_option("#simScanTarget", "clearance")
-            page.click("#simulateScanForm button[type='submit']")
+            # 6. Phone-as-Wireless-Scanner (#openScannerBridgeBtn opens /scan directly + SSE -> Desktop)
+            with context.expect_page() as scan_page_info:
+                page.click("#openScannerBridgeBtn")
+            phone_page = scan_page_info.value
+            phone_page.on("pageerror", lambda err: errors.append(f"phone.pageerror: {err}"))
+            phone_page.wait_for_load_state("load")
+            assert phone_page.url.endswith("/scan")
+
+            # Push a clearance scan from /scan -> SSE -> Desktop
+            phone_page.click("[data-target='clearance']")
+            phone_page.fill("#manualCodeInput", "2022-0104")
+            phone_page.click("#manualScanForm button[type='submit']")
+            expect(phone_page.locator("#lastScanBadge")).to_contain_text("2022-0104")
             expect(page.locator("#clearanceStatusBadge")).to_have_text("Cleared")
             page.keyboard.press("Escape")
 
-            # Open mobile scanner.html in a second tab and push a real scan over HTTP -> SSE
-            phone_page = context.new_page()
-            phone_page.on("pageerror", lambda err: errors.append(f"phone.pageerror: {err}"))
-            phone_page.goto(f"{base_url}/scan", wait_until="load")
+            # Push a search scan from /scan -> SSE -> Desktop #globalSearch
             phone_page.click("[data-target='search']")
             phone_page.fill("#manualCodeInput", "Database Systems Concepts")
             phone_page.click("#manualScanForm button[type='submit']")
@@ -162,10 +166,9 @@ def run_tests():
             assert page.locator("#borrowedTableBody tr").count() >= 1
 
             # Verify returnBook scan routing resolves an ISBN to its active loan
-            page.click("#openScannerBridgeBtn")
-            page.fill("#simScanCode", "978-0-357-11241-0")
-            page.select_option("#simScanTarget", "returnBook")
-            page.click("#simulateScanForm button[type='submit']")
+            phone_page.click("[data-target='returnBook']")
+            phone_page.fill("#manualCodeInput", "978-0-357-11241-0")
+            phone_page.click("#manualScanForm button[type='submit']")
             expect(page.locator("#returnBookModal")).to_have_class(
                 "modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 is-open"
             )
