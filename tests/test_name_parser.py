@@ -529,6 +529,7 @@ class TestServerEndpoints:
             assert pay_res["ok"] is True
             assert pay_res["paid_amount"] == total_due
             assert pay_res["change"] == 25.0
+            assert pay_res["total_collected"] == total_due
 
             unblocked = db.borrow_by_barcode("978-1-23-456789-0", "Dela Cruz, Juan P.", student_id="2025-0142")
             assert unblocked["ok"] is True

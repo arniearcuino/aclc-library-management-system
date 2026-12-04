@@ -344,6 +344,21 @@ class LibraryDB:
             self._conn.commit()
             return target
 
+    def get_fine_summary(self) -> Dict[str, float]:
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT
+                  COALESCE(SUM(CASE WHEN paid = 1 THEN amount ELSE 0 END), 0) AS total_collected,
+                  COALESCE(SUM(CASE WHEN paid = 0 THEN amount ELSE 0 END), 0) AS total_outstanding
+                FROM fine_logs
+                """
+            ).fetchone()
+            return {
+                "total_collected": round(float(row["total_collected"] or 0), 2),
+                "total_outstanding": round(float(row["total_outstanding"] or 0), 2),
+            }
+
     def check_member_clearance(self, query: str, fine_rate: float = 10.0) -> Dict[str, Any]:
         clean = str(query or "").strip()
         with self._lock:
@@ -378,12 +393,16 @@ class LibraryDB:
             unpaid_fines = [dict(r) for r in unpaid_rows]
             fine_total = round(sum(f["amount"] for f in unpaid_fines) + sum(l["fine_amount"] for l in overdue_loans), 2)
             cleared = len(overdue_loans) == 0 and len(unpaid_fines) == 0 and member.get("status", "Active") == "Active"
+            summary_row = self._conn.execute(
+                "SELECT COALESCE(SUM(CASE WHEN paid = 1 THEN amount ELSE 0 END), 0) AS total_collected FROM fine_logs"
+            ).fetchone()
             return {
                 "cleared": cleared,
                 "member": member,
                 "overdue_loans": overdue_loans,
                 "unpaid_fines": unpaid_fines,
                 "total_due": fine_total,
+                "total_collected": round(float(summary_row["total_collected"] or 0), 2),
             }
 
     def pay_member_fines(self, query: str, tendered: Optional[float] = None) -> Dict[str, Any]:
@@ -427,6 +446,9 @@ class LibraryDB:
                 (clean, alt_name, clean, alt_sid),
             )
             self._conn.commit()
+            coll_row = self._conn.execute(
+                "SELECT COALESCE(SUM(CASE WHEN paid = 1 THEN amount ELSE 0 END), 0) AS total_collected FROM fine_logs"
+            ).fetchone()
             return {
                 "ok": True,
                 "count": int(cur.rowcount or 0),
@@ -434,6 +456,7 @@ class LibraryDB:
                 "tendered": round(money, 2),
                 "paid_amount": total_due,
                 "change": round(max(0.0, money - total_due), 2),
+                "total_collected": round(float(coll_row["total_collected"] or 0), 2),
             }
 
     def borrow_by_barcode(

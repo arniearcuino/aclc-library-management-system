@@ -261,7 +261,17 @@
         <div class="text-[13px] font-medium text-[#0369A1]">Same camera is active — scan ID barcode or paste/enter Student ID &amp; Name:</div>
         <form id="skyBorrowForm" class="space-y-3 text-[13px]">
           <textarea id="skyIdInput" rows="2" required placeholder="Scan ID or paste: 2025-0142&#10;DELA CRUZ, JUAN P.&#10;BSIT" class="w-full border border-[#BAE6FD] rounded-[8px] p-3 focus:outline-none focus:border-[#0284C7]"></textarea>
-          <div id="skyParsedPreview" class="hidden text-[12.5px] bg-[#F0F9FF] border border-[#BAE6FD] rounded-[8px] px-3 py-2 text-[#0C4A6E]"></div>
+          <div id="skyParsedPreview" class="hidden text-[12.5px] bg-[#F0F9FF] border border-[#BAE6FD] rounded-[8px] px-3 py-2 text-[#0C4A6E] space-y-0.5"></div>
+          <div id="skyMoneySummary" class="grid grid-cols-2 gap-2 text-[12.5px] tabular-nums">
+            <div class="bg-[#F0F9FF] border border-[#BAE6FD] rounded-[8px] px-3 py-2">
+              <div class="text-[11px] text-[#0369A1]">They Owe</div>
+              <div id="skyTheyOweVal" class="font-bold text-[#111827]">₱0.00</div>
+            </div>
+            <div class="bg-[#ECFDF5] border border-[#A7F3D0] rounded-[8px] px-3 py-2">
+              <div class="text-[11px] text-[#15803D]">Money You Have</div>
+              <div id="skyMoneyHaveVal" class="font-bold text-[#111827]">₱0.00</div>
+            </div>
+          </div>
           <div id="skyBlockedBox" class="hidden bg-[#FEF2F2] border border-[#FECACA] rounded-[8px] p-3.5 space-y-2.5 text-[12.5px]">
             <div class="font-semibold text-[#B91C1C]">Blocked — Unpaid Fines / Overdue Books</div>
             <div id="skyBlockedLogs" class="space-y-1 text-[#7F1D1D]"></div>
@@ -595,6 +605,10 @@
             previewEl.textContent = `Parsed: ${data.parsed.full_name} ${data.parsed.student_id ? '· ' + data.parsed.student_id : ''} (${data.parsed.department})`;
             previewEl.classList.remove('hidden');
           }
+          const oweEl = document.getElementById('skyTheyOweVal');
+          const haveEl = document.getElementById('skyMoneyHaveVal');
+          if (oweEl) oweEl.textContent = `₱${Number(data.total_due || 0).toFixed(2)}`;
+          if (haveEl) haveEl.textContent = `₱${Number(data.total_collected || 0).toFixed(2)}`;
           if (!data.cleared) {
             activeSkyTotalDue = Number(data.total_due || 0);
             const lines = [
