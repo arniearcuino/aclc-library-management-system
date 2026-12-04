@@ -48,6 +48,28 @@
             </div>
             <div class="py-4 flex flex-wrap items-center justify-between gap-4">
               <div>
+                <label for="newDeptInput" class="font-medium text-[#111827] block">Departments</label>
+                <div class="text-[12px] text-[#6B7280]">Available in Register Member, Edit Member, and Reservations</div>
+                <div id="settingsDeptChips" class="mt-2 flex flex-wrap gap-1.5">
+                  ${(service.getDepartments ? service.getDepartments() : ['BSIT', 'BSBA', 'BSED', 'Faculty'])
+                    .map(
+                      (d) => `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F7F5] border border-[#DCE4DF] text-[12px] font-medium text-[#111827]">
+                        ${ui.escapeHtml(d)}
+                        <button type="button" data-remove-dept="${ui.escapeHtml(d)}" class="text-[#6B7280] hover:text-[#B91C1C] ml-0.5 leading-none" aria-label="Remove ${ui.escapeHtml(d)}">&times;</button>
+                      </span>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="newDeptInput" type="text" placeholder="e.g. BSCS, BSHM" class="w-40 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] focus:outline-none focus:border-[#14532D]" />
+                <button type="button" id="addDeptBtn" class="tactile-secondary h-[38px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+                  Add
+                </button>
+              </div>
+            </div>
+            <div class="py-4 flex flex-wrap items-center justify-between gap-4">
+              <div>
                 <label for="settingSyncInterval" class="font-medium text-[#111827] block">Cloud Bulk Sync Interval</label>
                 <div class="text-[12px] text-[#6B7280]">Coalesces edits in batches of 500 rows (<span id="pendingSyncCount" class="tabular-nums font-medium text-[#111827]">${root.ACLCLibrary.db?.getPendingSyncCount ? root.ACLCLibrary.db.getPendingSyncCount() : 0}</span> pending)</div>
               </div>
@@ -127,6 +149,39 @@
         root.ACLCLibrary.rescheduleBulkSync();
       }
       ui.showToast('Library policy saved');
+    });
+
+    const addDeptBtn = document.getElementById('addDeptBtn');
+    const newDeptInput = document.getElementById('newDeptInput');
+    if (addDeptBtn && newDeptInput && service.addDepartment) {
+      addDeptBtn.addEventListener('click', () => {
+        const res = service.addDepartment(newDeptInput.value);
+        if (!res.ok) {
+          ui.showToast(res.error || 'Could not add department');
+          return;
+        }
+        if (typeof root.ACLCLibrary.refreshDepartmentSelects === 'function') {
+          root.ACLCLibrary.refreshDepartmentSelects();
+        }
+        render(container);
+        ui.showToast(`Added department "${newDeptInput.value.trim()}"`);
+      });
+    }
+
+    container.querySelectorAll('[data-remove-dept]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dept = btn.getAttribute('data-remove-dept');
+        const res = service.removeDepartment ? service.removeDepartment(dept) : { ok: false };
+        if (!res.ok) {
+          ui.showToast(res.error || 'Could not remove department');
+          return;
+        }
+        if (typeof root.ACLCLibrary.refreshDepartmentSelects === 'function') {
+          root.ACLCLibrary.refreshDepartmentSelects();
+        }
+        render(container);
+        ui.showToast(`Removed department "${dept}"`);
+      });
     });
 
     const syncNowBtn = document.getElementById('syncNowBtn');

@@ -535,35 +535,30 @@
         </button>
       </div>
       <form id="addMemberForm" class="mt-4 space-y-3.5 text-[13px]">
-        <details id="memberIdScannerDetails" class="border border-[#E5ECE7] rounded-[8px] px-3 py-2 bg-[#FAFBF9]">
-          <summary class="cursor-pointer text-[12.5px] font-medium text-[#14532D] select-none">Scan / Paste ID Text</summary>
-          <div class="mt-2.5 space-y-2">
-            <textarea id="memberIdRawText" rows="3" placeholder="2025-0142&#10;MARIA ANGELICA D. DELA CRUZ&#10;BSIT" class="w-full bg-white border border-[#DCE4DF] rounded-[8px] px-2.5 py-2 text-[12.5px] focus:outline-none focus:border-[#14532D]"></textarea>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <button type="button" id="openMemberCamBtn" class="tactile-secondary inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-[8px] border border-[#14532D]/40 bg-[#E6F4EA] text-[12px] font-semibold text-[#14532D] hover:bg-[#DCFCE7]">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                Camera Scan
-              </button>
-              <label for="memberIdImageInput" class="tactile-secondary inline-flex items-center min-h-[34px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[12px] font-medium text-[#374151] hover:bg-[#F5F7F5] cursor-pointer">
-                Upload Photo
-                <input id="memberIdImageInput" type="file" accept="image/*" class="sr-only" />
-              </label>
-              <button type="button" id="parseMemberIdBtn" class="tactile-secondary min-h-[34px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[12px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Parse ID</button>
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="openMemberCamBtn" class="tactile-secondary flex-1 inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 rounded-[8px] border border-[#14532D]/40 bg-[#E6F4EA] text-[12.5px] font-semibold text-[#14532D] hover:bg-[#DCFCE7]">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              Camera Scan
+            </button>
+            <label for="memberIdImageInput" class="tactile-secondary flex-1 inline-flex items-center justify-center min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5] cursor-pointer">
+              Upload Photo
+              <input id="memberIdImageInput" type="file" accept="image/*" class="sr-only" />
+            </label>
+          </div>
+          <div id="memberCamPreviewBox" class="hidden space-y-2 pt-1">
+            <div class="relative rounded-[8px] overflow-hidden bg-black aspect-video">
+              <video id="memberCamVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
             </div>
-            <div id="memberCamPreviewBox" class="hidden space-y-2 pt-1">
-              <div class="relative rounded-[8px] overflow-hidden bg-black aspect-video">
-                <video id="memberCamVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <button type="button" id="stopMemberCamBtn" class="min-h-[32px] px-3 rounded-[6px] border border-[#DCE4DF] bg-white text-[12px] text-[#374151]">Stop</button>
-                <button type="button" id="captureMemberCamBtn" class="min-h-[32px] px-3 rounded-[6px] bg-[#0E4623] text-white text-[12px] font-semibold">Capture &amp; Scan ID</button>
-              </div>
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" id="stopMemberCamBtn" class="min-h-[32px] px-3 rounded-[6px] border border-[#DCE4DF] bg-white text-[12px] text-[#374151]">Stop</button>
+              <button type="button" id="captureMemberCamBtn" class="min-h-[32px] px-3 rounded-[6px] bg-[#0E4623] text-white text-[12px] font-semibold">Capture &amp; Scan ID</button>
             </div>
           </div>
-        </details>
+        </div>
         <div>
           <label for="newMemberStudentId" class="block font-medium text-[#374151] mb-1">Student / Employee ID</label>
-          <input id="newMemberStudentId" type="text" placeholder="2025-0142" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 tabular-nums focus:outline-none focus:border-[#14532D]" />
+          <input id="newMemberStudentId" type="text" required placeholder="2025-0142" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 tabular-nums focus:outline-none focus:border-[#14532D]" />
         </div>
         <div>
           <label for="newMemberName" class="block font-medium text-[#374151] mb-1">Full Name</label>
@@ -571,7 +566,7 @@
         </div>
         <div>
           <label for="newMemberDept" class="block font-medium text-[#374151] mb-1">Department</label>
-          <select id="newMemberDept" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 bg-white focus:outline-none focus:border-[#14532D]">
+          <select id="newMemberDept" required class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 bg-white focus:outline-none focus:border-[#14532D]">
             <option>BSIT</option>
             <option>BSBA</option>
             <option>BSED</option>
@@ -829,7 +824,7 @@
   <div id="excelImportExportModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" aria-hidden="true">
     <div class="modal-panel bg-white rounded-[12px] border border-[#E5ECE7] shadow-xl w-full max-w-[480px] p-6">
       <div class="flex items-center justify-between pb-3 border-b border-[#EEF2EF]">
-        <h3 class="text-[16px] font-semibold text-[#111827]">Excel (.xls) Sync</h3>
+        <h3 class="text-[16px] font-semibold text-[#111827]">Excel (.xlsx) Sync</h3>
         <button type="button" data-close-modal="excelImportExportModal" class="min-w-[40px] min-h-[40px] -mr-2 flex items-center justify-center rounded-[8px] text-[#6B7280] hover:bg-[#F5F7F5] hover:text-[#111827]" aria-label="Close">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
         </button>
@@ -840,18 +835,18 @@
             <div class="font-medium text-[#111827]">Export Library Workbook</div>
             <div class="text-[12px] text-[#6B7280]">Books, Members, Loans, and Academic Calendar</div>
           </div>
-          <button type="button" id="exportExcelBtn" class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#DCE4DF] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Export .xls</button>
+          <button type="button" id="exportExcelBtn" class="tactile-secondary min-h-[44px] px-4 rounded-[8px] border border-[#DCE4DF] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Export .xlsx</button>
         </div>
 
         <div class="space-y-3">
           <div class="flex flex-col items-center justify-center gap-2 border border-dashed border-[#CBD5CF] rounded-[10px] py-5 px-4 bg-[#FAFBF9] text-center">
-            <div class="font-medium text-[#111827]">Import SpreadsheetML (.xls)</div>
+            <div class="font-medium text-[#111827]">Import Excel Workbook (.xlsx / .xls)</div>
             <div id="importExcelFileName" class="text-[12px] text-[#6B7280]">New vs. duplicate records are previewed before saving</div>
             <div class="flex flex-wrap items-center justify-center gap-2 mt-1">
-              <button type="button" id="chooseExcelFileBtn" class="tactile-secondary min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] bg-white font-medium text-[#14532D] hover:bg-[#F5F7F5]">Browse .xls File</button>
-              <a href="./ACLC_Ormoc_Library_Test_Workbook.xls" download class="min-h-[40px] px-3 inline-flex items-center text-[12.5px] font-medium text-[#4B5563] hover:text-[#111827] hover:underline">Download sample .xls</a>
+              <button type="button" id="chooseExcelFileBtn" class="tactile-secondary min-h-[40px] px-4 rounded-[8px] border border-[#DCE4DF] bg-white font-medium text-[#14532D] hover:bg-[#F5F7F5]">Browse Excel File</button>
+              <a id="downloadSampleXlsBtn" href="./ACLC_Ormoc_Library_Test_Workbook.xls" download="ACLC_Ormoc_Library_Test_Workbook.xls" class="min-h-[40px] px-3 inline-flex items-center text-[12.5px] font-medium text-[#4B5563] hover:text-[#111827] hover:underline">Download sample .xls</a>
             </div>
-            <input id="importExcelFileInput" type="file" accept=".xls,.xml" class="hidden" />
+            <input id="importExcelFileInput" type="file" accept=".xlsx,.xls,.xml" class="hidden" />
           </div>
           <div id="excelImportPreviewBox" class="hidden border border-[#E5ECE7] rounded-[8px] p-3.5 bg-[#FAFBF9] text-[12.5px] space-y-1.5"></div>
           <div class="flex items-center justify-between gap-2.5 pt-1">

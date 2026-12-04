@@ -754,11 +754,14 @@
     // 5. Add Member
     document.getElementById('addMemberForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      const res = service.addMember({
-        studentId: document.getElementById('newMemberStudentId').value,
-        name: document.getElementById('newMemberName').value,
-        dept: document.getElementById('newMemberDept').value,
-      });
+      const studentId = document.getElementById('newMemberStudentId').value.trim();
+      const name = document.getElementById('newMemberName').value.trim();
+      const dept = document.getElementById('newMemberDept').value.trim();
+      if (!studentId || !name || !dept) {
+        ui.showToast('Student / Employee ID, Full Name, and Department are all required.');
+        return;
+      }
+      const res = service.addMember({ studentId, name, dept });
       if (!res.ok) {
         ui.showToast(res.error);
         return;
@@ -894,6 +897,23 @@
       });
     }
 
+    function refreshDepartmentSelects() {
+      const depts = service.getDepartments ? service.getDepartments() : ['BSIT', 'BSBA', 'BSED', 'Faculty'];
+      ['newMemberDept', 'editMemberDept'].forEach((id) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const cur = sel.value;
+        sel.innerHTML = depts.map((d) => `<option value="${ui.escapeHtml(d)}">${ui.escapeHtml(d)}</option>`).join('');
+        if (cur && depts.includes(cur)) sel.value = cur;
+      });
+      const resDeptDl = document.getElementById('resDeptSuggestions');
+      if (resDeptDl) {
+        resDeptDl.innerHTML = depts.map((d) => `<option value="${ui.escapeHtml(d)}"></option>`).join('');
+      }
+    }
+    root.ACLCLibrary.refreshDepartmentSelects = refreshDepartmentSelects;
+    refreshDepartmentSelects();
+
     // B. Smart ID Scanner (Register Member & Issue Book)
     const parseMemberIdBtn = document.getElementById('parseMemberIdBtn');
     if (parseMemberIdBtn && root.ACLCLibrary.idParser) {
@@ -911,24 +931,50 @@
       });
     }
 
+    async function runBrowserIdOcrAndFill(imageSource) {
+      if (!root.ACLCLibrary.idParser) return;
+      ui.showToast('Reading ID card text...');
+      try {
+        if (!window.Tesseract) {
+          await new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+            s.onload = resolve;
+            s.onerror = reject;
+            document.head.appendChild(s);
+          });
+        }
+        const ocrRes = await window.Tesseract.recognize(imageSource, 'eng');
+        const rawText = (ocrRes && ocrRes.data && ocrRes.data.text ? ocrRes.data.text : '').trim();
+        if (!rawText) {
+          ui.showToast('Could not read text from ID photo — try clearer lighting');
+          return;
+        }
+        const res = await root.ACLCLibrary.idParser.parseId({ text: rawText });
+        if (!res.ok) {
+          ui.showToast(res.error || 'Could not detect Student No. and Name from ID');
+          return;
+        }
+        if (res.student_id) document.getElementById('newMemberStudentId').value = res.student_id;
+        if (res.full_name) document.getElementById('newMemberName').value = res.full_name;
+        if (res.department) {
+          const deptSel = document.getElementById('newMemberDept');
+          if (deptSel && Array.from(deptSel.options).some((o) => o.value === res.department)) {
+            deptSel.value = res.department;
+          }
+        }
+        ui.showToast(`Scanned ID: ${res.full_name || res.student_id}`);
+      } catch (_) {
+        ui.showToast('ID OCR failed — please enter Student ID & Name');
+      }
+    }
+
     const memberIdImageInput = document.getElementById('memberIdImageInput');
     if (memberIdImageInput && root.ACLCLibrary.idParser) {
-      memberIdImageInput.addEventListener('change', (e) => {
+      memberIdImageInput.addEventListener('change', async (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = async () => {
-          const res = await root.ACLCLibrary.idParser.parseId({ imageBase64: String(reader.result || '') });
-          if (!res.ok) {
-            ui.showToast(res.error || 'OCR unavailable');
-            return;
-          }
-          if (res.student_id) document.getElementById('newMemberStudentId').value = res.student_id;
-          if (res.full_name) document.getElementById('newMemberName').value = res.full_name;
-          if (res.department) document.getElementById('newMemberDept').value = res.department;
-          ui.showToast(`Scanned ID: ${res.full_name || res.student_id}`);
-        };
-        reader.readAsDataURL(file);
+        await runBrowserIdOcrAndFill(file);
         e.target.value = '';
       });
     }
@@ -1009,15 +1055,7 @@
         canvas.getContext('2d').drawImage(video, 0, 0);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
         stopMemberCam();
-        const res = await root.ACLCLibrary.idParser.parseId({ imageBase64: dataUrl });
-        if (!res.ok) {
-          ui.showToast(res.error || 'Could not read ID from photo');
-          return;
-        }
-        if (res.student_id) document.getElementById('newMemberStudentId').value = res.student_id;
-        if (res.full_name) document.getElementById('newMemberName').value = res.full_name;
-        if (res.department) document.getElementById('newMemberDept').value = res.department;
-        ui.showToast(`Scanned ID: ${res.full_name || res.student_id}`);
+        await runBrowserIdOcrAndFill(dataUrl);
       });
     }
     document.querySelectorAll('[data-close-modal="addMemberModal"]').forEach((btn) => {
@@ -1663,16 +1701,40 @@
     if (exportExcelBtn && root.ACLCLibrary.excel) {
       exportExcelBtn.addEventListener('click', () => {
         const xml = root.ACLCLibrary.excel.exportWorkbookXml();
-        const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const blob = new Blob([xml], { type: 'application/octet-stream' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'aclc-library-workbook.xls';
+        a.download = 'aclc-library-workbook.xlsx';
         document.body.appendChild(a);
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-        ui.showToast('Exported aclc-library-workbook.xls');
+        ui.showToast('Exported aclc-library-workbook.xlsx');
+      });
+    }
+
+    const downloadSampleXlsBtn = document.getElementById('downloadSampleXlsBtn');
+    if (downloadSampleXlsBtn) {
+      downloadSampleXlsBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        try {
+          const resp = await fetch('./ACLC_Ormoc_Library_Test_Workbook.xls');
+          if (!resp.ok) throw new Error('Failed');
+          const buf = await resp.arrayBuffer();
+          const blob = new Blob([buf], { type: 'application/octet-stream' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'ACLC_Ormoc_Library_Test_Workbook.xls';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          ui.showToast('Downloaded sample workbook');
+        } catch (_) {
+          ui.showToast('Could not download sample workbook');
+        }
       });
     }
 

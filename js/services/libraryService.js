@@ -616,6 +616,47 @@
     return { ok: true };
   }
 
+  const DEFAULT_DEPARTMENTS = ['BSIT', 'BSBA', 'BSED', 'Faculty'];
+
+  function getDepartments() {
+    const s = getStateApi().get();
+    const list = Array.isArray(s.settings && s.settings.departments) && s.settings.departments.length > 0
+      ? s.settings.departments
+      : DEFAULT_DEPARTMENTS.slice();
+    return list;
+  }
+
+  function addDepartment(name) {
+    const s = getStateApi().get();
+    const clean = String(name || '').trim();
+    if (!clean) return { ok: false, error: 'Department name is required.' };
+    if (!Array.isArray(s.settings.departments) || s.settings.departments.length === 0) {
+      s.settings.departments = DEFAULT_DEPARTMENTS.slice();
+    }
+    if (s.settings.departments.some((d) => d.toLowerCase() === clean.toLowerCase())) {
+      return { ok: false, error: `"${clean}" already exists.` };
+    }
+    s.settings.departments.push(clean);
+    s.settings.updated_at = nowIso();
+    getStateApi().commit();
+    return { ok: true, data: s.settings.departments };
+  }
+
+  function removeDepartment(name) {
+    const s = getStateApi().get();
+    if (!Array.isArray(s.settings.departments) || s.settings.departments.length === 0) {
+      s.settings.departments = DEFAULT_DEPARTMENTS.slice();
+    }
+    if (s.settings.departments.length <= 1) {
+      return { ok: false, error: 'At least one department must remain.' };
+    }
+    const target = String(name || '').trim().toLowerCase();
+    s.settings.departments = s.settings.departments.filter((d) => d.toLowerCase() !== target);
+    s.settings.updated_at = nowIso();
+    getStateApi().commit();
+    return { ok: true, data: s.settings.departments };
+  }
+
   function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays, activeExamPeriod, syncIntervalSeconds }) {
     const s = getStateApi().get();
     const prevExamPeriod = s.settings.activeExamPeriod || 'Midterm';
@@ -998,6 +1039,9 @@
     fulfillReservation,
     cancelReservation,
     markAllNotificationsRead,
+    getDepartments,
+    addDepartment,
+    removeDepartment,
     updateSettings,
     checkClearance,
     settleClearance,

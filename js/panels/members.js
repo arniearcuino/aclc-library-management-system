@@ -21,7 +21,7 @@
   }
 
   function render(container) {
-    const { state, ui, animate } = root.ACLCLibrary;
+    const { state, ui, service, animate } = root.ACLCLibrary;
     const s = state.get();
     const uiState = state.getUi();
     const q = (uiState.membersQuery || '').trim().toLowerCase();
@@ -65,10 +65,9 @@
             />
             <select id="membersDeptSelect" class="h-[38px] border border-[#DCE4DF] rounded-[8px] px-2.5 text-[13px] bg-white focus:outline-none focus:border-[#14532D]">
               <option value="All" ${deptFilter === 'All' ? 'selected' : ''}>All Departments</option>
-              <option value="BSIT" ${deptFilter === 'BSIT' ? 'selected' : ''}>BSIT</option>
-              <option value="BSBA" ${deptFilter === 'BSBA' ? 'selected' : ''}>BSBA</option>
-              <option value="BSED" ${deptFilter === 'BSED' ? 'selected' : ''}>BSED</option>
-              <option value="Faculty" ${deptFilter === 'Faculty' ? 'selected' : ''}>Faculty</option>
+              ${(service.getDepartments ? service.getDepartments() : ['BSIT', 'BSBA', 'BSED', 'Faculty'])
+                .map((d) => `<option value="${ui.escapeHtml(d)}" ${deptFilter === d ? 'selected' : ''}>${ui.escapeHtml(d)}</option>`)
+                .join('')}
             </select>
           </div>
           <div class="flex items-center gap-2.5">
