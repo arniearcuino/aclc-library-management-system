@@ -182,6 +182,8 @@
             .map((b, i) => `<option value="${i}">${ui.escapeHtml(b.title)} — ${ui.escapeHtml(b.borrower)}</option>`)
             .join('');
           select.value = String(idx);
+          select.disabled = true;
+          select.classList.add('bg-[#F5F7F5]', 'cursor-not-allowed', 'text-[#374151]');
         }
         if (verifyRow && verifyInput) {
           verifyRow.classList.remove('hidden');

@@ -539,12 +539,25 @@
           <summary class="cursor-pointer text-[12.5px] font-medium text-[#14532D] select-none">Scan / Paste ID Text</summary>
           <div class="mt-2.5 space-y-2">
             <textarea id="memberIdRawText" rows="3" placeholder="2025-0142&#10;MARIA ANGELICA D. DELA CRUZ&#10;BSIT" class="w-full bg-white border border-[#DCE4DF] rounded-[8px] px-2.5 py-2 text-[12.5px] focus:outline-none focus:border-[#14532D]"></textarea>
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" id="openMemberCamBtn" class="tactile-secondary inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-[8px] border border-[#14532D]/40 bg-[#E6F4EA] text-[12px] font-semibold text-[#14532D] hover:bg-[#DCFCE7]">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                Camera Scan
+              </button>
               <label for="memberIdImageInput" class="tactile-secondary inline-flex items-center min-h-[34px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[12px] font-medium text-[#374151] hover:bg-[#F5F7F5] cursor-pointer">
-                Upload ID Photo
+                Upload Photo
                 <input id="memberIdImageInput" type="file" accept="image/*" class="sr-only" />
               </label>
               <button type="button" id="parseMemberIdBtn" class="tactile-secondary min-h-[34px] px-3 rounded-[8px] border border-[#DCE4DF] bg-white text-[12px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">Parse ID</button>
+            </div>
+            <div id="memberCamPreviewBox" class="hidden space-y-2 pt-1">
+              <div class="relative rounded-[8px] overflow-hidden bg-black aspect-video">
+                <video id="memberCamVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" id="stopMemberCamBtn" class="min-h-[32px] px-3 rounded-[6px] border border-[#DCE4DF] bg-white text-[12px] text-[#374151]">Stop</button>
+                <button type="button" id="captureMemberCamBtn" class="min-h-[32px] px-3 rounded-[6px] bg-[#0E4623] text-white text-[12px] font-semibold">Capture &amp; Scan ID</button>
+              </div>
             </div>
           </div>
         </details>

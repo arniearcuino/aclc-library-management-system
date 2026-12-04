@@ -483,6 +483,8 @@
         ui.showToast('No active borrowed books to return');
         return;
       }
+      select.disabled = false;
+      select.classList.remove('bg-[#F5F7F5]', 'cursor-not-allowed', 'text-[#374151]');
       select.innerHTML = s.borrowedBooks
         .map((b, idx) => `<option value="${idx}">${ui.escapeHtml(b.title)} — ${ui.escapeHtml(b.borrower)}</option>`)
         .join('');
@@ -899,6 +901,97 @@
         e.target.value = '';
       });
     }
+
+    // Live Camera ID Scanner inside Register Member modal
+    let memberCamStream = null;
+    let memberCamLoopId = null;
+    function stopMemberCam() {
+      if (memberCamLoopId) {
+        cancelAnimationFrame(memberCamLoopId);
+        memberCamLoopId = null;
+      }
+      if (memberCamStream) {
+        memberCamStream.getTracks().forEach((t) => t.stop());
+        memberCamStream = null;
+      }
+      const video = document.getElementById('memberCamVideo');
+      if (video) video.srcObject = null;
+      document.getElementById('memberCamPreviewBox')?.classList.add('hidden');
+    }
+
+    const openMemberCamBtn = document.getElementById('openMemberCamBtn');
+    const stopMemberCamBtn = document.getElementById('stopMemberCamBtn');
+    const captureMemberCamBtn = document.getElementById('captureMemberCamBtn');
+    if (openMemberCamBtn) {
+      openMemberCamBtn.addEventListener('click', async () => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          ui.showToast('Camera not available in this browser — use /scan or Upload Photo');
+          return;
+        }
+        try {
+          memberCamStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false,
+          });
+          const video = document.getElementById('memberCamVideo');
+          video.srcObject = memberCamStream;
+          await video.play();
+          document.getElementById('memberCamPreviewBox')?.classList.remove('hidden');
+
+          if ('BarcodeDetector' in window) {
+            const detector = new window.BarcodeDetector();
+            const tick = async () => {
+              if (!memberCamStream) return;
+              try {
+                const codes = await detector.detect(video);
+                if (codes && codes.length > 0 && codes[0].rawValue) {
+                  const val = codes[0].rawValue.trim();
+                  const parsed = root.ACLCLibrary.idParser
+                    ? await root.ACLCLibrary.idParser.parseId({ text: val })
+                    : { ok: true, student_id: val };
+                  if (parsed.student_id) document.getElementById('newMemberStudentId').value = parsed.student_id;
+                  else document.getElementById('newMemberStudentId').value = val;
+                  if (parsed.full_name) document.getElementById('newMemberName').value = parsed.full_name;
+                  if (parsed.department) document.getElementById('newMemberDept').value = parsed.department;
+                  stopMemberCam();
+                  ui.showToast(`Scanned ID barcode: ${parsed.student_id || val}`);
+                  return;
+                }
+              } catch (_) {}
+              memberCamLoopId = requestAnimationFrame(tick);
+            };
+            memberCamLoopId = requestAnimationFrame(tick);
+          }
+        } catch (_) {
+          ui.showToast('Camera permission denied or unavailable');
+        }
+      });
+    }
+    if (stopMemberCamBtn) stopMemberCamBtn.addEventListener('click', stopMemberCam);
+    if (captureMemberCamBtn && root.ACLCLibrary.idParser) {
+      captureMemberCamBtn.addEventListener('click', async () => {
+        const video = document.getElementById('memberCamVideo');
+        if (!video || !video.videoWidth) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        stopMemberCam();
+        const res = await root.ACLCLibrary.idParser.parseId({ imageBase64: dataUrl });
+        if (!res.ok) {
+          ui.showToast(res.error || 'Could not read ID from photo');
+          return;
+        }
+        if (res.student_id) document.getElementById('newMemberStudentId').value = res.student_id;
+        if (res.full_name) document.getElementById('newMemberName').value = res.full_name;
+        if (res.department) document.getElementById('newMemberDept').value = res.department;
+        ui.showToast(`Scanned ID: ${res.full_name || res.student_id}`);
+      });
+    }
+    document.querySelectorAll('[data-close-modal="addMemberModal"]').forEach((btn) => {
+      btn.addEventListener('click', stopMemberCam);
+    });
 
     const toggleIssueIdBtn = document.getElementById('toggleIssueIdScannerBtn');
     const issueIdBox = document.getElementById('issueIdScannerBox');
