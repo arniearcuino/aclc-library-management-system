@@ -15,6 +15,20 @@ import io
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    from nameparser import HumanName  # type: ignore
+except ImportError:
+    HumanName = None  # type: ignore
+
+THREE_PART_INITIAL_RE = re.compile(
+    r"^[A-Za-zÀ-ÖØ-öø-ÿ'-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'-]+)*\s+[A-Za-z]\.\s+[A-Za-zÀ-ÖØ-öø-ÿ'-]+(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ'-]+)?(?:\s+(?:Jr\.?|Sr\.?|II|III|IV|V))?$",
+    re.I,
+)
+ADDRESS_NOISE_RE = re.compile(
+    r"\b(?:AVE\.?|AVENUE|ST\.?|STREET|RD\.?|ROAD|BRGY\.?|BARANGAY|CITY|LEYTE|PHILIPPINES|PROVINCE|ZIP|TEL\.?|PHONE|EMAIL|SIGNATURE|VALID|UNTIL|EXPIRES|SCHOOL\s*YEAR|SEMESTER|DIRECTOR|REGISTRAR)\b",
+    re.I,
+)
+
 SUFFIX_MAP = {
     "JR": "Jr.",
     "JR.": "Jr.",
@@ -203,7 +217,7 @@ def _pick_name_candidate(raw_text: str, student_id: str) -> str:
     lines = [ln.strip() for ln in re.split(r"[\r\n]+", raw_text) if ln.strip()]
     candidates: List[str] = []
     for ln in lines:
-        if NOISE_LINE_RE.match(ln):
+        if NOISE_LINE_RE.match(ln) or ADDRESS_NOISE_RE.search(ln):
             continue
         stripped = _strip_metadata_from_line(ln, student_id)
         if not stripped:
@@ -215,10 +229,21 @@ def _pick_name_candidate(raw_text: str, student_id: str) -> str:
 
     if not candidates:
         return ""
-    # Prefer a line with a comma or multiple words
+    # 1. Strongly prefer 3-component names with a middle initial (e.g. "Lawrence M. Cortes")
+    for c in candidates:
+        if THREE_PART_INITIAL_RE.match(c):
+            return c
+    # 2. Prefer a clean "Surname, First M." line
     for c in candidates:
         if "," in c and len(c.split()) >= 2:
             return c
+    # 3. Any multi-word line (using HumanName if available to confirm first + last)
+    if HumanName is not None:
+        for c in candidates:
+            if len(c.split()) >= 2:
+                hn = HumanName(c)
+                if hn.first and hn.last:
+                    return c
     for c in candidates:
         if len(c.split()) >= 2:
             return c

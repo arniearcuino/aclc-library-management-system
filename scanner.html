@@ -287,20 +287,18 @@
 
     <div class="flex-1 w-full max-w-[480px] mx-auto px-4 py-5 space-y-4">
       <div class="bg-white border border-[#BAE6FD] rounded-[12px] p-4 space-y-3">
-        <div class="text-[13px] font-medium text-[#0369A1]">Same camera is active — scan ID barcode or paste/enter Student ID &amp; Name:</div>
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-[13px] font-medium text-[#0369A1]">Scan physical ID photo or enter Student ID &amp; Name:</div>
+          <label for="skySnapIdInput" class="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[8px] bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0369A1] text-[12px] font-semibold cursor-pointer shrink-0">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            Scan ID Photo
+            <input id="skySnapIdInput" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+        </div>
+        <div id="skyOcrStatus" class="hidden text-[12px] text-[#0369A1] font-medium">Reading ID card text...</div>
         <form id="skyBorrowForm" class="space-y-3 text-[13px]">
-          <textarea id="skyIdInput" rows="2" required placeholder="Scan ID or paste: 2025-0142&#10;DELA CRUZ, JUAN P.&#10;BSIT" class="w-full border border-[#BAE6FD] rounded-[8px] p-3 focus:outline-none focus:border-[#0284C7]"></textarea>
+          <textarea id="skyIdInput" rows="2" required placeholder="Scan ID or type: Lawrence M. Cortes / 2025-0142" class="w-full border border-[#BAE6FD] rounded-[8px] p-3 focus:outline-none focus:border-[#0284C7]"></textarea>
           <div id="skyParsedPreview" class="hidden text-[12.5px] bg-[#F0F9FF] border border-[#BAE6FD] rounded-[8px] px-3 py-2 text-[#0C4A6E] space-y-0.5"></div>
-          <div id="skyMoneySummary" class="grid grid-cols-2 gap-2 text-[12.5px] tabular-nums">
-            <div class="bg-[#F0F9FF] border border-[#BAE6FD] rounded-[8px] px-3 py-2">
-              <div class="text-[11px] text-[#0369A1]">They Owe</div>
-              <div id="skyTheyOweVal" class="font-bold text-[#111827]">₱0.00</div>
-            </div>
-            <div class="bg-[#ECFDF5] border border-[#A7F3D0] rounded-[8px] px-3 py-2">
-              <div class="text-[11px] text-[#15803D]">Money You Have</div>
-              <div id="skyMoneyHaveVal" class="font-bold text-[#111827]">₱0.00</div>
-            </div>
-          </div>
           <div id="skyBlockedBox" class="hidden bg-[#FEF2F2] border border-[#FECACA] rounded-[8px] p-3.5 space-y-2.5 text-[12.5px]">
             <div class="font-semibold text-[#B91C1C]">Blocked — Unpaid Fines / Overdue Books</div>
             <div id="skyBlockedLogs" class="space-y-1 text-[#7F1D1D]"></div>
@@ -738,6 +736,11 @@
         document.getElementById('lastScanBadge').textContent = `Scanned: ${code}`;
 
         if (mode === 'id') {
+          const normScanned = code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+          const normBook = String(activeBorrowCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+          if (normBook && normScanned === normBook) {
+            return;
+          }
           document.getElementById('skyIdInput').value = code;
           await previewAndCheckId(code);
           return;
@@ -1286,6 +1289,53 @@
         document.getElementById('cancelNewBookBtn').addEventListener('click', hideActionPanels);
         document.getElementById('cancelReturnBtn').addEventListener('click', hideActionPanels);
         document.getElementById('closeSkyIdPanelBtn').addEventListener('click', closeSkyIdPanel);
+
+        const skySnapIdInput = document.getElementById('skySnapIdInput');
+        if (skySnapIdInput) {
+          skySnapIdInput.addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const statusEl = document.getElementById('skyOcrStatus');
+            if (statusEl) {
+              statusEl.textContent = 'Reading physical ID card text...';
+              statusEl.classList.remove('hidden');
+            }
+            try {
+              if (!window.Tesseract) {
+                await new Promise((resolve, reject) => {
+                  const s = document.createElement('script');
+                  s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+                  s.onload = resolve;
+                  s.onerror = reject;
+                  document.head.appendChild(s);
+                });
+              }
+              const ocrRes = await window.Tesseract.recognize(file, 'eng');
+              const rawText = (ocrRes && ocrRes.data && ocrRes.data.text ? ocrRes.data.text : '').trim();
+              if (!rawText) {
+                showToast('Could not read text from ID photo — try clearer lighting');
+                return;
+              }
+              const parseRes = await fetch('/api/parse-id', {
+                method: 'POST',
+                headers: authHeaders(),
+                body: JSON.stringify({ text: rawText }),
+              });
+              const parsed = await parseRes.json().catch(() => ({}));
+              const formatted = parsed && parsed.ok && parsed.full_name
+                ? `${parsed.student_id ? parsed.student_id + '\n' : ''}${parsed.full_name}${parsed.department ? '\n' + parsed.department : ''}`
+                : rawText;
+              document.getElementById('skyIdInput').value = formatted;
+              await previewAndCheckId(formatted);
+              showToast(parsed && parsed.full_name ? `Scanned ID: ${parsed.full_name}` : 'ID text captured');
+            } catch (_) {
+              showToast('ID OCR failed — please type or scan barcode');
+            } finally {
+              if (statusEl) statusEl.classList.add('hidden');
+              e.target.value = '';
+            }
+          });
+        }
 
         document.getElementById('skyIdInput').addEventListener('input', (e) => {
           const val = e.target.value.trim();

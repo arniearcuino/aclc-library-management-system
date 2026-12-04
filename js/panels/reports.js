@@ -321,10 +321,40 @@
               <span class="flex items-center gap-2.5 text-[#374151]"><span class="w-2 h-2 rounded-full bg-[#2563EB]"></span>Reserved</span>
               <span class="text-[15px] font-semibold text-[#1D4ED8] tabular-nums">${(s.kpis.reservedCount || 0).toLocaleString()}</span>
             </div>
-            <div class="py-3 last:pb-0 flex items-center justify-between">
+            <div class="py-3 flex items-center justify-between">
               <span class="flex items-center gap-2.5 text-[#374151]"><span class="w-2 h-2 rounded-full bg-[#DC2626]"></span>Overdue</span>
               <span class="text-[15px] font-semibold text-[#B91C1C] tabular-nums">${s.kpis.overdueCount.toLocaleString()}</span>
             </div>
+            ${(() => {
+              const svc = root.ACLCLibrary.service;
+              const notices = svc && svc.generateOverdueNotices ? svc.generateOverdueNotices() : { records: [] };
+              const byBorrower = new Map();
+              let totalOwed = 0;
+              (notices.records || []).forEach((r) => {
+                const fine = Number(r.fine || 0);
+                totalOwed += fine;
+                byBorrower.set(r.borrower, (byBorrower.get(r.borrower) || 0) + fine);
+              });
+              let topDebtor = '';
+              let topAmt = 0;
+              byBorrower.forEach((amt, name) => {
+                if (amt > topAmt) { topAmt = amt; topDebtor = name; }
+              });
+              const collected = Number(s.kpis.totalFineCollected || 0);
+              return `
+                <div class="py-3 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[#374151] font-medium">Total Owed</div>
+                    ${topDebtor ? `<div class="text-[11px] text-[#B91C1C] truncate">Top: ${escHtml(topDebtor)} (₱${topAmt.toLocaleString()})</div>` : `<div class="text-[11px] text-[#6B7280]">No unpaid fines</div>`}
+                  </div>
+                  <span id="reportsTotalOwed" class="text-[15px] font-bold text-[#B91C1C] tabular-nums shrink-0">₱${totalOwed.toLocaleString()}</span>
+                </div>
+                <div class="py-3 last:pb-0 flex items-center justify-between gap-2">
+                  <span class="text-[#374151] font-medium">Fines Collected</span>
+                  <span id="reportsFinesCollected" class="text-[15px] font-bold text-[#166534] tabular-nums shrink-0">₱${collected.toLocaleString()}</span>
+                </div>
+              `;
+            })()}
           </div>
         </div>
       </div>
