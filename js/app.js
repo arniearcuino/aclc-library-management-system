@@ -1414,6 +1414,15 @@
       const code = String(ev.code || '').trim();
       if (!code) return;
 
+      if (ev.target === 'syncClearAll') {
+        state.wipeClean();
+        ui.syncKpis();
+        renderActivePanel();
+        panels.dashboard.render();
+        ui.showToast('Library cleared from another device');
+        return;
+      }
+
       if (ev.target === 'syncAddBook' || ev.target === 'syncBorrow' || ev.target === 'syncReturn' || ev.target === 'syncDeleteBook') {
         syncFromBackend(ev.target === 'syncDeleteBook' ? code : '');
         const msgMap = {

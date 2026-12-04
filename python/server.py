@@ -724,6 +724,8 @@ def create_handler(
                     return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
                 action = str(body.get("action") or "").strip()
                 res = db.sync_client_mutation(action, body.get("data") or {})
+                if action == "clearAll":
+                    broker.push(code="*", target="syncClearAll", source="admin")
                 return self._send_json(res)
 
             if path == "/api/scan/register-book":

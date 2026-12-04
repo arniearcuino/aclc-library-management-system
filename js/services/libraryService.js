@@ -220,6 +220,9 @@
     s.kpis.totalBooks = Math.max(0, s.kpis.totalBooks - (removed.copies || 0));
     s.kpis.availableCount = Math.max(0, s.kpis.availableCount - (removed.available || 0));
     pushLocalBackend('deleteBook', removed);
+    if (root.ACLCLibrary?.db?.deleteFromSupabase) {
+      root.ACLCLibrary.db.deleteFromSupabase('books', removed.id);
+    }
     getStateApi().commit();
     return { ok: true, data: removed };
   }
@@ -293,6 +296,9 @@
 
     const [removed] = s.memberList.splice(idx, 1);
     s.kpis.registeredMembers = Math.max(0, s.kpis.registeredMembers - 1);
+    if (root.ACLCLibrary?.db?.deleteFromSupabase) {
+      root.ACLCLibrary.db.deleteFromSupabase('members', removed.id);
+    }
     getStateApi().commit();
     return { ok: true, data: removed };
   }
@@ -569,6 +575,9 @@
 
     const [removed] = s.reservations.splice(idx, 1);
     s.kpis.reservedCount = Math.max(0, (s.kpis.reservedCount || 0) - 1);
+    if (root.ACLCLibrary?.db?.deleteFromSupabase) {
+      root.ACLCLibrary.db.deleteFromSupabase('reservations', removed.id);
+    }
     getStateApi().commit();
     return { ok: true, data: removed };
   }

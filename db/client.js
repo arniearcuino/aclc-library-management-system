@@ -278,6 +278,15 @@
     return { ok: pendingSyncMap.size === 0, flushed, pending: pendingSyncMap.size };
   }
 
+  async function deleteFromSupabase(table, externalId) {
+    if (!table || !externalId) return { ok: false };
+    pendingSyncMap.delete(`${table}::${externalId}`);
+    if (!isSupabaseConnected()) return { ok: false };
+    return supabaseRest(`${table}?external_id=eq.${encodeURIComponent(String(externalId))}`, {
+      method: 'DELETE',
+    });
+  }
+
   async function clearSupabaseAll() {
     pendingSyncMap.clear();
     if (!isSupabaseConnected()) return { ok: false };
@@ -298,102 +307,68 @@
     let changed = false;
 
     const [booksRes, membersRes, loansRes, resRes, calRes] = results;
-    if (booksRes && booksRes.ok && Array.isArray(booksRes.data) && booksRes.data.length > 0) {
-      const existing = new Set(s.catalogTitles.map((b) => String(b.isbn || b.title).toLowerCase()));
-      booksRes.data.forEach((r) => {
-        const key = String(r.isbn || r.title).toLowerCase();
-        if (!existing.has(key)) {
-          existing.add(key);
-          s.catalogTitles.push({
-            id: r.external_id || `supa-b-${r.id}`,
-            title: r.title,
-            author: r.author || '',
-            isbn: r.isbn || '',
-            category: r.category || 'General',
-            copies: Number(r.copies || 1),
-            available: Number(r.available ?? r.copies ?? 1),
-            coverIndex: Number(r.cover_index || 1),
-            coverUrl: r.cover_url || '',
-            updatedAt: r.updated_at || new Date().toISOString(),
-          });
-          changed = true;
-        }
-      });
+    if (booksRes && booksRes.ok && Array.isArray(booksRes.data)) {
+      s.catalogTitles = booksRes.data.map((r) => ({
+        id: r.external_id || `supa-b-${r.id}`,
+        title: r.title,
+        author: r.author || '',
+        isbn: r.isbn || '',
+        category: r.category || 'General',
+        copies: Number(r.copies || 1),
+        available: Number(r.available ?? r.copies ?? 1),
+        coverIndex: Number(r.cover_index || 1),
+        coverUrl: r.cover_url || '',
+        updatedAt: r.updated_at || new Date().toISOString(),
+      }));
+      changed = true;
     }
-    if (membersRes && membersRes.ok && Array.isArray(membersRes.data) && membersRes.data.length > 0) {
-      const existing = new Set(s.memberList.map((m) => String(m.studentId || m.name).toLowerCase()));
-      membersRes.data.forEach((r) => {
-        const key = String(r.student_id || r.name).toLowerCase();
-        if (!existing.has(key)) {
-          existing.add(key);
-          s.memberList.push({
-            id: r.external_id || `supa-m-${r.id}`,
-            studentId: r.student_id || '',
-            name: r.name,
-            dept: r.dept || 'BSIT',
-            activeLoans: Number(r.active_loans || 0),
-            status: r.status || 'Active',
-            updatedAt: r.updated_at || new Date().toISOString(),
-          });
-          changed = true;
-        }
-      });
+    if (membersRes && membersRes.ok && Array.isArray(membersRes.data)) {
+      s.memberList = membersRes.data.map((r) => ({
+        id: r.external_id || `supa-m-${r.id}`,
+        studentId: r.student_id || '',
+        name: r.name,
+        dept: r.dept || 'BSIT',
+        activeLoans: Number(r.active_loans || 0),
+        status: r.status || 'Active',
+        updatedAt: r.updated_at || new Date().toISOString(),
+      }));
+      changed = true;
     }
-    if (loansRes && loansRes.ok && Array.isArray(loansRes.data) && loansRes.data.length > 0) {
-      const existing = new Set(s.borrowedBooks.map((l) => `${l.title}::${l.borrower}`.toLowerCase()));
-      loansRes.data.forEach((r) => {
-        if (r.returned_at || r.status === 'Returned') return;
-        const key = `${r.book_title}::${r.borrower_name}`.toLowerCase();
-        if (!existing.has(key)) {
-          existing.add(key);
-          s.borrowedBooks.push({
-            id: r.external_id || `supa-l-${r.id}`,
-            receiptNo: r.receipt_no || `OR-${r.id}`,
-            title: r.book_title,
-            borrower: r.borrower_name,
-            borrowed: r.borrowed_date,
-            due: r.due_date,
-            status: r.status || 'Borrowed',
-            coverIndex: Number(r.cover_index || 1),
-            coverUrl: r.cover_url || '',
-            updatedAt: r.updated_at || new Date().toISOString(),
-          });
-          changed = true;
-        }
-      });
+    if (loansRes && loansRes.ok && Array.isArray(loansRes.data)) {
+      s.borrowedBooks = loansRes.data
+        .filter((r) => !r.returned_at && r.status !== 'Returned')
+        .map((r) => ({
+          id: r.external_id || `supa-l-${r.id}`,
+          receiptNo: r.receipt_no || `OR-${r.id}`,
+          title: r.book_title,
+          borrower: r.borrower_name,
+          borrowed: r.borrowed_date,
+          due: r.due_date,
+          status: r.status || 'Borrowed',
+          coverIndex: Number(r.cover_index || 1),
+          coverUrl: r.cover_url || '',
+          updatedAt: r.updated_at || new Date().toISOString(),
+        }));
+      changed = true;
     }
-    if (resRes && resRes.ok && Array.isArray(resRes.data) && resRes.data.length > 0) {
-      const existing = new Set(s.reservations.map((x) => `${x.title}::${x.requester}`.toLowerCase()));
-      resRes.data.forEach((r) => {
-        const key = `${r.book_title}::${r.requester_name}`.toLowerCase();
-        if (!existing.has(key)) {
-          existing.add(key);
-          s.reservations.push({
-            id: r.external_id || `supa-r-${r.id}`,
-            title: r.book_title,
-            requester: r.requester_name,
-            dept: r.dept || 'BSIT',
-            requestedDate: r.requested_date,
-            status: r.status || 'Pending',
-          });
-          changed = true;
-        }
-      });
+    if (resRes && resRes.ok && Array.isArray(resRes.data)) {
+      s.reservations = resRes.data.map((r) => ({
+        id: r.external_id || `supa-r-${r.id}`,
+        title: r.book_title,
+        requester: r.requester_name,
+        dept: r.dept || 'BSIT',
+        requestedDate: r.requested_date,
+        status: r.status || 'Pending',
+      }));
+      changed = true;
     }
     if (calRes && calRes.ok && Array.isArray(calRes.data) && calRes.data.length > 0) {
-      const existing = new Set((s.academicCalendar || []).map((c) => `${c.title}::${c.dateRange}`.toLowerCase()));
-      calRes.data.forEach((r) => {
-        const key = `${r.title}::${r.date_range}`.toLowerCase();
-        if (!existing.has(key)) {
-          existing.add(key);
-          s.academicCalendar.push({
-            title: r.title,
-            subtitle: r.subtitle || '',
-            dateRange: r.date_range,
-          });
-          changed = true;
-        }
-      });
+      s.academicCalendar = calRes.data.map((r) => ({
+        title: r.title,
+        subtitle: r.subtitle || '',
+        dateRange: r.date_range,
+      }));
+      changed = true;
     }
 
     if (changed) {
@@ -402,6 +377,7 @@
       s.kpis.registeredMembers = s.memberList.length;
       s.kpis.booksBorrowedCount = s.borrowedBooks.length;
       s.kpis.overdueCount = s.borrowedBooks.filter((l) => l.status === 'Overdue').length;
+      s.kpis.reservedCount = s.reservations.length;
       stateApi.commit();
     }
     return changed;
@@ -453,6 +429,7 @@
       return empty;
     },
     clearSupabaseAll,
+    deleteFromSupabase,
     remoteRequest,
   };
 
