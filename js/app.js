@@ -208,6 +208,19 @@
     const searchInput = document.getElementById('globalSearch');
     const clearSearchBtn = document.getElementById('clearSearchBtn');
     const searchDropdown = document.getElementById('globalSearchDropdown');
+    const topUtilityRow = document.getElementById('topUtilityRow');
+    if (searchInput && topUtilityRow) {
+      searchInput.addEventListener('focus', () => {
+        topUtilityRow.classList.add('mobile-search-active');
+      });
+      searchInput.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (document.activeElement !== searchInput) {
+            topUtilityRow.classList.remove('mobile-search-active');
+          }
+        }, 120);
+      });
+    }
 
     function renderGlobalSearchDropdown(rawQuery) {
       if (!searchDropdown) return;
