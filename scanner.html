@@ -66,8 +66,13 @@
     <div id="scannerWorkspace" class="space-y-5">
       <!-- Live Auto-Scanning Camera -->
       <section class="bg-white border border-[#E5ECE7] rounded-[12px] overflow-hidden">
-        <div class="relative bg-[#111827] aspect-[4/3] flex items-center justify-center">
+        <div class="relative bg-[#111827] aspect-[4/3] flex items-center justify-center overflow-hidden">
           <video id="cameraVideo" class="w-full h-full object-cover hidden" playsinline muted autoplay></video>
+          <div id="cameraGuide" class="hidden pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div class="w-[78%] h-[42%] border-2 border-[#4ADE80]/80 rounded-[10px] shadow-[0_0_0_9999px_rgba(0,0,0,0.28)] flex items-end justify-center pb-1.5">
+              <span class="text-[11px] font-medium text-white/90 bg-black/50 px-2 py-0.5 rounded">Align barcode lines inside box</span>
+            </div>
+          </div>
           <div id="cameraPlaceholder" class="text-center px-6 text-[#D1D5DB]">
             <svg class="w-9 h-9 mx-auto mb-2 text-[#A7C4B2]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 7V5a2 2 0 0 1 2-2h2" />
@@ -500,9 +505,41 @@
         } catch (_) {}
       }
 
+      function createZxingReader() {
+        if (!window.ZXing || !window.ZXing.BrowserMultiFormatReader) return null;
+        try {
+          const hints = new Map();
+          if (window.ZXing.DecodeHintType) {
+            hints.set(window.ZXing.DecodeHintType.TRY_HARDER, true);
+            if (window.ZXing.BarcodeFormat) {
+              const F = window.ZXing.BarcodeFormat;
+              const fmts = [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.CODABAR, F.QR_CODE].filter(Boolean);
+              if (fmts.length) hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, fmts);
+            }
+          }
+          return new window.ZXing.BrowserMultiFormatReader(hints);
+        } catch (_) {
+          return new window.ZXing.BrowserMultiFormatReader();
+        }
+      }
+
+      async function createNativeDetector() {
+        if (!('BarcodeDetector' in window)) return null;
+        try {
+          const supported = typeof window.BarcodeDetector.getSupportedFormats === 'function'
+            ? await window.BarcodeDetector.getSupportedFormats()
+            : ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
+          const wanted = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'codabar', 'qr_code'].filter((f) => supported.includes(f));
+          return wanted.length ? new window.BarcodeDetector({ formats: wanted }) : new window.BarcodeDetector();
+        } catch (_) {
+          try { return new window.BarcodeDetector(); } catch (__) { return null; }
+        }
+      }
+
       async function startAutoCamera() {
         const toggleBtn = document.getElementById('toggleCameraBtn');
         const video = document.getElementById('cameraVideo');
+        const guide = document.getElementById('cameraGuide');
         const placeholder = document.getElementById('cameraPlaceholder');
         const statusText = document.getElementById('cameraStatusText');
         if (stream || zxingReader) return;
@@ -511,56 +548,85 @@
           return;
         }
         try {
-          if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
-            zxingReader = new window.ZXing.BrowserMultiFormatReader();
-            video.classList.remove('hidden');
-            placeholder.classList.add('hidden');
-            toggleBtn.textContent = 'Stop Camera';
-            document.getElementById('connStatus').textContent = 'Auto-Scan';
-            await zxingReader.decodeFromConstraints(
-              { video: { facingMode: { ideal: 'environment' } } },
-              video,
-              (result) => {
-                if (result && result.getText) {
-                  const code = result.getText();
-                  if (code) handleScannedCode(code, true);
-                }
-              }
-            );
-            return;
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+          });
+          const track = stream.getVideoTracks && stream.getVideoTracks()[0];
+          if (track && typeof track.applyConstraints === 'function') {
+            track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
           }
-          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
           video.srcObject = stream;
           await video.play();
           video.classList.remove('hidden');
+          if (guide) guide.classList.remove('hidden');
           placeholder.classList.add('hidden');
           toggleBtn.textContent = 'Stop Camera';
-          if ('BarcodeDetector' in window) {
-            const detector = new window.BarcodeDetector();
-            const tick = async () => {
-              if (!stream) return;
-              if (video.readyState >= 2) {
-                try {
-                  const codes = await detector.detect(video);
-                  if (codes && codes.length > 0 && codes[0].rawValue) handleScannedCode(codes[0].rawValue, true);
-                } catch (_) {}
+          document.getElementById('connStatus').textContent = 'Auto-Scan';
+
+          const nativeDetector = await createNativeDetector();
+          zxingReader = createZxingReader();
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          let busy = false;
+
+          const scanFrame = async () => {
+            if (!stream) return;
+            if (!busy && video.readyState >= 2 && video.videoWidth > 0 && ctx) {
+              busy = true;
+              try {
+                if (nativeDetector) {
+                  try {
+                    const codes = await nativeDetector.detect(video);
+                    if (codes && codes.length > 0 && codes[0].rawValue) {
+                      handleScannedCode(codes[0].rawValue, true);
+                      busy = false;
+                      scanLoopId = setTimeout(scanFrame, 150);
+                      return;
+                    }
+                  } catch (_) {}
+                }
+                if (zxingReader) {
+                  canvas.width = video.videoWidth;
+                  canvas.height = video.videoHeight;
+                  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                  try {
+                    if (typeof zxingReader.decodeFromCanvas === 'function') {
+                      const res = zxingReader.decodeFromCanvas(canvas);
+                      if (res && res.getText && res.getText()) handleScannedCode(res.getText(), true);
+                    } else if (window.ZXing && window.ZXing.HTMLCanvasElementLuminanceSource) {
+                      const source = new window.ZXing.HTMLCanvasElementLuminanceSource(canvas);
+                      const bitmap = new window.ZXing.BinaryBitmap(new window.ZXing.HybridBinarizer(source));
+                      const res = zxingReader.decodeBitmap(bitmap);
+                      if (res && res.getText && res.getText()) handleScannedCode(res.getText(), true);
+                    }
+                  } catch (_) {}
+                }
+              } finally {
+                busy = false;
               }
-              scanLoopId = requestAnimationFrame(tick);
-            };
-            scanLoopId = requestAnimationFrame(tick);
-          }
+            }
+            scanLoopId = setTimeout(scanFrame, 140);
+          };
+          scanLoopId = setTimeout(scanFrame, 200);
         } catch (_) {
+          await stopCamera();
           statusText.textContent = 'Tap Start Camera to allow camera access.';
         }
       }
 
       async function stopCamera() {
-        if (scanLoopId) cancelAnimationFrame(scanLoopId);
+        if (scanLoopId) clearTimeout(scanLoopId);
         scanLoopId = null;
         if (zxingReader) { try { zxingReader.reset(); } catch (_) {} zxingReader = null; }
         if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
         document.getElementById('cameraVideo').srcObject = null;
         document.getElementById('cameraVideo').classList.add('hidden');
+        const guide = document.getElementById('cameraGuide');
+        if (guide) guide.classList.add('hidden');
         document.getElementById('cameraPlaceholder').classList.remove('hidden');
         document.getElementById('toggleCameraBtn').textContent = 'Start Camera';
       }
@@ -661,15 +727,27 @@
           const file = e.target.files && e.target.files[0];
           if (!file) return;
           try {
-            if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
-              const reader = new window.ZXing.BrowserMultiFormatReader();
+            const nativeDetector = await createNativeDetector();
+            if (nativeDetector) {
+              try {
+                const bitmap = await createImageBitmap(file);
+                const codes = await nativeDetector.detect(bitmap);
+                if (codes && codes.length > 0 && codes[0].rawValue) {
+                  handleScannedCode(codes[0].rawValue, false);
+                  e.target.value = '';
+                  return;
+                }
+              } catch (_) {}
+            }
+            const reader = createZxingReader();
+            if (reader) {
               const url = URL.createObjectURL(file);
               try {
                 const res = await reader.decodeFromImageUrl(url);
-                if (res && res.getText) { handleScannedCode(res.getText()); e.target.value = ''; return; }
+                if (res && res.getText) { handleScannedCode(res.getText(), false); e.target.value = ''; return; }
               } finally { URL.revokeObjectURL(url); reader.reset(); }
             }
-            showToast('No barcode found in photo');
+            showToast('No barcode found in photo — hold slightly further back in bright light');
           } catch (_) {
             showToast('No barcode found in photo');
           }
