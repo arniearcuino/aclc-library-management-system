@@ -269,6 +269,9 @@ class LibraryDB:
                 (matched_book["id"], matched_book["title"]),
             ).fetchone()
 
+            if int(matched_book.get("available") or 0) > 0:
+                return {"status": "available", "code": clean, "book": matched_book}
+
             if loan_row:
                 loan = dict(loan_row)
                 overdue_days = self._calc_overdue_days(loan["due_date"])
