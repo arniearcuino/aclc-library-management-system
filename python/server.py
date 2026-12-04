@@ -269,7 +269,7 @@ def create_handler(
                 "/api/parse-id",
             ):
                 return True
-            if path in ("/api/scan/push", "/api/scan/lookup", "/api/scan/register-book", "/api/scan/borrow", "/api/scan/return", "/api/scan/delete-book"):
+            if path in ("/api/scan/push", "/api/scan/lookup", "/api/scan/register-book", "/api/scan/update-book", "/api/scan/borrow", "/api/scan/return", "/api/scan/delete-book"):
                 return True
             if path.startswith("/css/") or path.startswith("/api/auth/") or path.startswith("/api/members/"):
                 return True
@@ -771,8 +771,9 @@ def create_handler(
                 payer_id = (parsed_payer.get("student_id") or parsed_payer.get("full_name") or raw_payer) if parsed_payer.get("ok") else raw_payer
                 tendered = body.get("tendered")
                 tendered_val = float(tendered) if tendered not in (None, "") else None
+                loan_id = body.get("loanId")
                 fine_rate = float(public_env.get("OVERDUE_FINE_RATE") or 10)
-                res = db.return_by_barcode(code=code, pay_fine=pay_fine, fine_rate=fine_rate, tendered=tendered_val, payer_id=payer_id)
+                res = db.return_by_barcode(code=code, pay_fine=pay_fine, fine_rate=fine_rate, tendered=tendered_val, payer_id=payer_id, loan_id=loan_id)
                 if not res.get("ok"):
                     return self._send_json(res, status=400)
                 broker.push(code=code, target="syncReturn", source="scanner")

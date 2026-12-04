@@ -259,20 +259,18 @@ class LibraryDB:
             if not matched_book:
                 return {"status": "new", "code": clean}
 
-            loan_row = self._conn.execute(
+            loan_rows = self._conn.execute(
                 """
                 SELECT id, book_id, member_id, book_title, borrower_name, borrowed_date, due_date, status
                 FROM loans
                 WHERE returned_at IS NULL AND (book_id = ? OR LOWER(book_title) = LOWER(?))
-                ORDER BY id DESC LIMIT 1
+                ORDER BY id DESC
                 """,
                 (matched_book["id"], matched_book["title"]),
-            ).fetchone()
+            ).fetchall()
 
-            if int(matched_book.get("available") or 0) > 0:
-                return {"status": "available", "code": clean, "book": matched_book}
-
-            if loan_row:
+            active_loans: List[Dict[str, Any]] = []
+            for loan_row in loan_rows:
                 loan = dict(loan_row)
                 overdue_days = self._calc_overdue_days(loan["due_date"])
                 if loan["status"] == "Overdue" and overdue_days == 0:
@@ -285,15 +283,33 @@ class LibraryDB:
                 loan["overdue_days"] = overdue_days
                 loan["fine_amount"] = fine_amount
                 loan["is_overdue"] = overdue_days > 0 or loan["status"] == "Overdue"
+                loan["logs"] = [dict(r) for r in logs]
+                active_loans.append(loan)
+
+            avail_count = int(matched_book.get("available") or 0)
+            if avail_count > 0:
+                if active_loans:
+                    return {
+                        "status": "mixed",
+                        "code": clean,
+                        "book": matched_book,
+                        "loan": active_loans[0],
+                        "active_loans": active_loans,
+                        "logs": active_loans[0]["logs"],
+                    }
+                return {"status": "available", "code": clean, "book": matched_book}
+
+            if active_loans:
                 return {
                     "status": "borrowed",
                     "code": clean,
                     "book": matched_book,
-                    "loan": loan,
-                    "logs": [dict(r) for r in logs],
+                    "loan": active_loans[0],
+                    "active_loans": active_loans,
+                    "logs": active_loans[0]["logs"],
                 }
 
-            return {"status": "available", "code": clean, "book": matched_book}
+            return {"status": "unavailable", "code": clean, "book": matched_book}
 
     def register_book(self, data: Dict[str, Any]) -> Dict[str, Any]:
         title = str(data.get("title") or "").strip()
@@ -557,12 +573,19 @@ class LibraryDB:
         fine_rate: float = 10.0,
         tendered: Optional[float] = None,
         payer_id: str = "",
+        loan_id: Optional[int] = None,
     ) -> Dict[str, Any]:
         lookup = self.lookup_barcode(code, fine_rate=fine_rate)
-        if lookup.get("status") != "borrowed":
+        if lookup.get("status") not in ("borrowed", "mixed"):
             return {"ok": False, "error": "No active loan found for this barcode"}
         book = lookup["book"]
+        active_loans = lookup.get("active_loans") or [lookup["loan"]]
         loan = lookup["loan"]
+        if loan_id is not None:
+            for item in active_loans:
+                if str(item.get("id")) == str(loan_id):
+                    loan = item
+                    break
         overdue_days = int(loan.get("overdue_days") or 0)
         fine_amount = float(loan.get("fine_amount") or 0.0)
         is_overdue = overdue_days > 0 or loan.get("status") == "Overdue"

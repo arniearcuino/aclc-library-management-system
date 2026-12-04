@@ -32,20 +32,37 @@
     return Boolean(cfg.authRequired);
   }
 
+  function isJwtExpired(token) {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3) return false;
+    try {
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const json = typeof atob === 'function' ? atob(b64) : Buffer.from(b64, 'base64').toString('utf8');
+      const payload = JSON.parse(json);
+      return Number.isFinite(payload.exp) && payload.exp * 1000 <= Date.now();
+    } catch (_) {
+      return false;
+    }
+  }
+
   function getAuthToken() {
+    let tok = '';
     try {
       if (typeof sessionStorage !== 'undefined') {
-        const sTok = sessionStorage.getItem(AUTH_TOKEN_KEY);
-        if (sTok) return sTok;
+        tok = sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
       }
-      if (typeof localStorage !== 'undefined') {
-        const lTok = localStorage.getItem(AUTH_TOKEN_KEY);
-        if (lTok) return lTok;
+      if (!tok && typeof localStorage !== 'undefined') {
+        tok = localStorage.getItem(AUTH_TOKEN_KEY) || '';
       }
     } catch (_) {
       // Fallback to memory
     }
-    return memoryAuthToken;
+    if (!tok) tok = memoryAuthToken;
+    if (tok && isJwtExpired(tok)) {
+      clearAuthToken();
+      return '';
+    }
+    return tok;
   }
 
   function setAuthToken(token) {
