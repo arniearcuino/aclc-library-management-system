@@ -22,6 +22,9 @@
 
   function render(container) {
     const { state, ui, service, animate } = root.ACLCLibrary;
+    if (service && typeof service.syncMemberActivityStatuses === 'function') {
+      service.syncMemberActivityStatuses();
+    }
     const s = state.get();
     const uiState = state.getUi();
     const q = (uiState.membersQuery || '').trim().toLowerCase();

@@ -330,9 +330,6 @@
     if (!memberMatch) {
       return { ok: false, error: 'Borrower not found in Members. Register the member first.' };
     }
-    if (memberMatch.status === 'Inactive') {
-      return { ok: false, error: `Member "${memberMatch.name}" is inactive.` };
-    }
 
     // Reservation queue priority guard: if copies are held for earlier reservers, block non-matching borrowers
     const bookReservations = (s.reservations || []).filter(
@@ -392,7 +389,9 @@
     }
     if (memberMatch) {
       memberMatch.activeLoans = (memberMatch.activeLoans || 0) + 1;
-      memberMatch.updated_at = nowIso();
+      memberMatch.status = 'Active';
+      memberMatch.lastBookActivityAt = nowIso();
+      memberMatch.updated_at = memberMatch.lastBookActivityAt;
       queueSync('members', memberMatch.id, memberToSyncRow(memberMatch));
     }
     queueSync('loans', loan.id, loanToSyncRow(loan));
@@ -479,6 +478,7 @@
     const memberMatch = findMemberByName(s, removed.borrower);
     if (memberMatch) {
       memberMatch.activeLoans = Math.max(0, (memberMatch.activeLoans || 0) - 1);
+      memberMatch.lastBookActivityAt = returnedAt;
       memberMatch.updated_at = returnedAt;
       queueSync('members', memberMatch.id, memberToSyncRow(memberMatch));
     }
@@ -1039,6 +1039,57 @@
     return changed;
   }
 
+  function syncMemberActivityStatuses(referenceDate) {
+    const s = getStateApi().get();
+    const nowMs = (referenceDate ? new Date(referenceDate) : new Date()).getTime();
+    if (Number.isNaN(nowMs)) return 0;
+    const sevenDaysMs = 7 * 86400000;
+    let changed = 0;
+
+    (s.memberList || []).forEach((m) => {
+      const mName = String(m.name || '').trim().toLowerCase();
+      const hasActiveLoan =
+        (Number(m.activeLoans) || 0) > 0 ||
+        (s.borrowedBooks || []).some((l) => String(l.borrower || '').trim().toLowerCase() === mName);
+
+      if (hasActiveLoan) {
+        if (m.status !== 'Active') {
+          m.status = 'Active';
+          m.updated_at = nowIso();
+          changed += 1;
+        }
+        return;
+      }
+
+      const timestamps = [];
+      if (m.lastBookActivityAt) {
+        const t = new Date(m.lastBookActivityAt).getTime();
+        if (!Number.isNaN(t)) timestamps.push(t);
+      }
+      (s.returnedHistory || []).forEach((r) => {
+        if (String(r.borrower || '').trim().toLowerCase() === mName) {
+          const t = new Date(r.returnedAt || r.borrowed || r.updated_at || '').getTime();
+          if (!Number.isNaN(t)) timestamps.push(t);
+        }
+      });
+
+      if (timestamps.length > 0) {
+        const latestMs = Math.max(...timestamps);
+        const nextStatus = nowMs - latestMs > sevenDaysMs ? 'Inactive' : 'Active';
+        if (m.status !== nextStatus) {
+          m.status = nextStatus;
+          m.updated_at = nowIso();
+          changed += 1;
+        }
+      }
+    });
+
+    if (changed > 0) {
+      getStateApi().commit();
+    }
+    return changed;
+  }
+
   const service = {
     addBook,
     updateBook,
@@ -1064,6 +1115,7 @@
     captureLoanSnapshot,
     restoreLoanSnapshot,
     syncOverdueStatuses,
+    syncMemberActivityStatuses,
     lookupIsbn,
     generateOverdueNotices,
     syncSequenceCounters,

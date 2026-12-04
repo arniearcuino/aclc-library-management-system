@@ -1914,8 +1914,25 @@
           }
           if (db && token) db.setAuthToken(token);
           applyProfileFromEmail(email || extractEmailFromJwt(token));
+
+          const rimLayer = document.getElementById('authGateRimLayer');
+          const authSub = document.getElementById('authGateSubtitle');
+          const submitBtn = authGateForm.querySelector('button[type="submit"]');
+          if (submitBtn) submitBtn.disabled = true;
+          if (authSub) authSub.textContent = 'Loading Dashboard…';
+          if (rimLayer) {
+            rimLayer.classList.remove('is-revealing');
+            void rimLayer.offsetWidth;
+            rimLayer.classList.add('is-revealing');
+          }
+          const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          await new Promise((resolve) => setTimeout(resolve, reducedMotion ? 50 : 1050));
+
           if (appShell) appShell.classList.remove('hidden');
           ui.closeModal('authGateModal');
+          if (rimLayer) rimLayer.classList.remove('is-revealing');
+          if (authSub) authSub.textContent = 'Library Management System';
+          if (submitBtn) submitBtn.disabled = false;
           ui.syncKpis();
           renderActivePanel();
           panels.dashboard.render();

@@ -183,7 +183,8 @@ def run_tests():
             expect(phone_page.locator("#skyIdPanel")).to_have_class(
                 "swipe-panel fixed inset-0 z-40 bg-[#F0F9FF] flex flex-col overflow-y-auto is-open"
             )
-            phone_page.fill("#skyIdInput", "2025-0142\nDELA CRUZ, JUAN P.\nBSIT")
+            expect(phone_page.locator("#skySnapIdInput")).to_have_count(0)
+            phone_page.fill("#skyIdInput", "2025-0142")
             phone_page.click("#skyConfirmBorrowBtn")
             expect(phone_page.locator("#skyIdPanel")).not_to_have_class(
                 "swipe-panel fixed inset-0 z-40 bg-[#F0F9FF] flex flex-col overflow-y-auto is-open"

@@ -144,11 +144,14 @@ test('Regression: updateBook availableCount, inactive member guard, and fulfillR
   assert.equal(book.available, 0);
   assert.equal(stateApi.get().kpis.availableCount, availBeforeUpdate - 1);
 
-  // 2. Inactive member cannot borrow
+  // 2. Inactive member (no book usage in >7 days) reactivates to Active when borrowing again
   const inactiveMem = service.addMember({ name: 'Inactive Student', dept: 'BSIT' }).data;
-  service.updateMember(inactiveMem.id, { name: 'Inactive Student', status: 'Inactive' });
-  const blocked = service.issueBook({ title: 'Database Systems Concepts', borrower: 'Inactive Student' });
-  assert.equal(blocked.ok, false);
+  inactiveMem.lastBookActivityAt = new Date(Date.now() - 10 * 86400000).toISOString();
+  service.syncMemberActivityStatuses();
+  assert.equal(inactiveMem.status, 'Inactive');
+  const reactivatedBorrow = service.issueBook({ title: 'Database Systems Concepts', borrower: 'Inactive Student' });
+  assert.equal(reactivatedBorrow.ok, true);
+  assert.equal(inactiveMem.status, 'Active');
 
   // 3. Fulfilling reservation when 0 copies available must preserve the reservation
   const res = service.addReservation({ title: 'Limited Copy Book', requester: 'Reyes, Shane L.' }).data;

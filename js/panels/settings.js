@@ -117,6 +117,16 @@
           </details>
         </form>
 
+        <div class="bg-white border border-[#E5ECE7] rounded-[12px] p-6 text-[13px] flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div class="font-semibold text-[#111827]">Simulate Notification</div>
+            <div class="text-[12px] text-[#6B7280]">Trigger a test clearance alert on the notification bell</div>
+          </div>
+          <button type="button" id="simulateNotifBtn" class="tactile-secondary min-h-[42px] px-4 rounded-[8px] border border-[#DCE4DF] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
+            Simulate Notification
+          </button>
+        </div>
+
         <details id="dangerZoneDetails" class="bg-white border border-[#F3D1D1] rounded-[12px] p-6 text-[13px]">
           <summary class="cursor-pointer font-semibold text-[#B91C1C] select-none">Danger Zone</summary>
           <form id="dangerZoneResetForm" class="mt-4 pt-4 border-t border-[#F9E4E4] space-y-3">
@@ -250,6 +260,35 @@
       render(container);
       ui.showToast('Sample data restored');
     });
+
+    const simulateNotifBtn = document.getElementById('simulateNotifBtn');
+    if (simulateNotifBtn) {
+      simulateNotifBtn.addEventListener('click', () => {
+        const s = state.get();
+        const examPeriod = (s.settings && s.settings.activeExamPeriod) || 'Midterm';
+        const overdueAccounts = (s.borrowedBooks || []).filter((b) => b.status === 'Overdue').length;
+        s.notifications = Array.isArray(s.notifications) ? s.notifications : [];
+        s.notifications.unshift({
+          id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: `${examPeriod} Clearance Alert`,
+          detail:
+            overdueAccounts > 0
+              ? `${overdueAccounts} overdue loan(s) flagged for ${examPeriod} semester clearance.`
+              : `Test notification triggered for ${examPeriod} semester clearance.`,
+          time: 'Just now',
+          read: false,
+          type: 'clearance',
+        });
+        if (s.notifications.length > 30) {
+          s.notifications.length = 30;
+        }
+        state.commit();
+        if (typeof root.ACLCLibrary.renderNotifications === 'function') {
+          root.ACLCLibrary.renderNotifications();
+        }
+        ui.showToast('Simulated notification triggered');
+      });
+    }
 
     const dzInput = document.getElementById('dangerZoneConfirmInput');
     const dzBtn = document.getElementById('dangerZoneResetBtn');

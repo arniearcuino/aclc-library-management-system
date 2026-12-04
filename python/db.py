@@ -631,7 +631,7 @@ class LibraryDB:
             ).fetchall()
             unpaid_fines = [dict(r) for r in unpaid_rows]
             fine_total = round(sum(f["amount"] for f in unpaid_fines) + sum(l["fine_amount"] for l in overdue_loans), 2)
-            cleared = len(overdue_loans) == 0 and len(unpaid_fines) == 0 and member.get("status", "Active") == "Active"
+            cleared = len(overdue_loans) == 0 and len(unpaid_fines) == 0
             summary_row = self._conn.execute(
                 "SELECT COALESCE(SUM(CASE WHEN paid = 1 THEN amount ELSE 0 END), 0) AS total_collected FROM fine_logs"
             ).fetchone()
@@ -884,7 +884,7 @@ class LibraryDB:
         due_str = self._fmt_date(now + timedelta(days=loan_days))
         with self._lock:
             m_row = self._conn.execute(
-                "SELECT id FROM members WHERE LOWER(name) = LOWER(?) OR (? != '' AND LOWER(student_id) = LOWER(?)) LIMIT 1",
+                "SELECT id, name, student_id, dept FROM members WHERE LOWER(name) = LOWER(?) OR (? != '' AND LOWER(student_id) = LOWER(?)) LIMIT 1",
                 (borrower_name, student_id, student_id),
             ).fetchone()
             if not m_row:
@@ -895,6 +895,16 @@ class LibraryDB:
                 member_id = cur_m.lastrowid
             else:
                 member_id = m_row["id"]
+                if not borrower_name or borrower_name == student_id:
+                    borrower_name = m_row["name"] or borrower_name
+                if not student_id:
+                    student_id = m_row["student_id"] or ""
+                if not dept:
+                    dept = m_row["dept"] or "BSIT"
+                self._conn.execute(
+                    "UPDATE members SET status = 'Active', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (member_id,),
+                )
 
             cur_l = self._conn.execute(
                 """
