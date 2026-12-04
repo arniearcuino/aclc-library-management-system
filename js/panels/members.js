@@ -41,13 +41,14 @@
       );
     });
 
-    const sorted = ui.sortRows(filtered, sortState, {
+    const memberGetters = {
       studentId: (m) => m.studentId || '',
       name: (m) => m.name || '',
       dept: (m) => m.dept || '',
       activeLoans: (m) => Number(m.activeLoans) || 0,
       status: (m) => m.status || 'Active',
-    });
+    };
+    const sorted = ui.sortRows(filtered, sortState, memberGetters);
 
     const thBtn = (key, label, alignRight = false) => {
       const ind = ui.sortIndicator(sortState, key);
@@ -144,7 +145,8 @@
     container.querySelectorAll('[data-members-sort]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-members-sort');
-        state.setUi({ membersSort: ui.cycleSort(uiState.membersSort, key) });
+        const groupVals = (key === 'dept' || key === 'status') ? ui.getDistinctValues(filtered, memberGetters[key]) : null;
+        state.setUi({ membersSort: ui.cycleSort(uiState.membersSort, key, groupVals) });
         render(container);
       });
     });

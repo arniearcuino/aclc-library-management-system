@@ -15,12 +15,13 @@
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => filter === 'All' || item.status === filter);
 
-    const sorted = ui.sortRows(items, sortState, {
+    const circGetters = {
       title: ({ item }) => item.title || '',
       borrower: ({ item }) => item.borrower || '',
       due: ({ item }) => item.due || '',
       status: ({ item }) => item.status || '',
-    });
+    };
+    const sorted = ui.sortRows(items, sortState, circGetters);
 
     const thBtn = (key, label) => {
       const ind = ui.sortIndicator(sortState, key);
@@ -123,7 +124,8 @@
     container.querySelectorAll('[data-circ-sort]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-circ-sort');
-        state.setUi({ circulationSort: ui.cycleSort(uiState.circulationSort, key) });
+        const groupVals = key === 'status' ? ui.getDistinctValues(items, circGetters.status) : null;
+        state.setUi({ circulationSort: ui.cycleSort(uiState.circulationSort, key, groupVals) });
         render(container);
       });
     });

@@ -59,13 +59,14 @@
       );
     });
 
-    const sorted = ui.sortRows(filtered, sortState, {
+    const bookGetters = {
       title: (b) => b.title || '',
       isbn: (b) => b.isbn || '',
       category: (b) => b.category || 'General',
       copies: (b) => Number(b.copies) || 0,
       available: (b) => Number(b.available) || 0,
-    });
+    };
+    const sorted = ui.sortRows(filtered, sortState, bookGetters);
 
     const thBtn = (key, label, alignRight = false) => {
       const ind = ui.sortIndicator(sortState, key);
@@ -178,7 +179,8 @@
     container.querySelectorAll('[data-books-sort]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-books-sort');
-        state.setUi({ booksSort: ui.cycleSort(uiState.booksSort, key) });
+        const groupVals = key === 'category' ? ui.getDistinctValues(filtered, bookGetters.category) : null;
+        state.setUi({ booksSort: ui.cycleSort(uiState.booksSort, key, groupVals) });
         render(container);
       });
     });

@@ -115,7 +115,32 @@
     };
   }
 
-  function cycleSort(currentSort, key) {
+  function getDistinctValues(rows, getter) {
+    const seen = new Set();
+    const values = [];
+    (rows || []).forEach((row) => {
+      const val = String(getter(row) ?? '').trim();
+      if (!val) return;
+      const key = val.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      values.push(val);
+    });
+    return values;
+  }
+
+  function cycleSort(currentSort, key, groupValues) {
+    if (Array.isArray(groupValues) && groupValues.length > 0) {
+      if (!currentSort || currentSort.key !== key || currentSort.mode !== 'group') {
+        return { key, step: 1, mode: 'group', groupValue: groupValues[0] };
+      }
+      const nextStep = currentSort.step + 1;
+      if (nextStep > groupValues.length) {
+        return { key: '', step: 0 };
+      }
+      return { key, step: nextStep, mode: 'group', groupValue: groupValues[nextStep - 1] };
+    }
+
     if (!currentSort || currentSort.key !== key) {
       return { key, step: 1 }; // 1 = Asc
     }
@@ -128,6 +153,19 @@
     if (!sortState || !sortState.key || !sortState.step) return list;
     const getter = getters[sortState.key];
     if (!getter) return list;
+
+    if (sortState.mode === 'group' && sortState.groupValue !== undefined) {
+      const target = String(sortState.groupValue).trim().toLowerCase();
+      return list
+        .map((row, idx) => ({
+          row,
+          idx,
+          exact: String(getter(row) ?? '').trim().toLowerCase() === target ? 0 : 1,
+        }))
+        .sort((a, b) => (a.exact - b.exact) || (a.idx - b.idx))
+        .map((entry) => entry.row);
+    }
+
     const dir = sortState.step === 1 ? 1 : -1;
     return list.sort((a, b) => {
       const va = getter(a);
@@ -141,6 +179,9 @@
 
   function sortIndicator(sortState, key) {
     if (!sortState || sortState.key !== key || !sortState.step) return '';
+    if (sortState.mode === 'group' && sortState.groupValue) {
+      return ` · ${sortState.groupValue}`;
+    }
     return sortState.step === 1 ? ' ↑' : ' ↓';
   }
 
@@ -264,6 +305,7 @@
     compressImageToDataUrl,
     bindDirtySave,
     cycleSort,
+    getDistinctValues,
     sortRows,
     sortIndicator,
     formatDisplayDate,
