@@ -78,7 +78,9 @@
 
     const getSnapshot = () => {
       const entries = [];
-      const fields = formEl.querySelectorAll('input:not([type="file"]):not([type="hidden"]), select, textarea');
+      const fields = formEl.querySelectorAll(
+        'input:not([type="file"]):not([type="hidden"]):not([data-dirty-ignore]), input[type="hidden"][data-dirty-track], select:not([data-dirty-ignore]), textarea:not([data-dirty-ignore])'
+      );
       fields.forEach((el, idx) => {
         const key = el.id || el.name || `f_${idx}`;
         const val = el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : String(el.value ?? '');
@@ -102,6 +104,7 @@
     sync();
 
     return {
+      sync,
       refresh() {
         baseline = getSnapshot();
         sync();

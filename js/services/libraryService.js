@@ -657,13 +657,28 @@
     return { ok: true, data: s.settings.departments };
   }
 
-  function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays, activeExamPeriod, syncIntervalSeconds }) {
+  function updateSettings({ loanPeriodDays, overdueFineRate, maxConcurrentLoans, facultyLoanDays, activeExamPeriod, syncIntervalSeconds, departments }) {
     const s = getStateApi().get();
     const prevExamPeriod = s.settings.activeExamPeriod || 'Midterm';
     s.settings.loanPeriodDays = Math.max(1, parseInt(loanPeriodDays, 10) || 14);
     s.settings.overdueFineRate = Math.max(0, parseFloat(overdueFineRate) || 0);
     s.settings.maxConcurrentLoans = Math.max(1, parseInt(maxConcurrentLoans, 10) || 3);
     s.settings.facultyLoanDays = Math.max(1, parseInt(facultyLoanDays, 10) || 30);
+    if (Array.isArray(departments)) {
+      const seen = new Set();
+      const cleaned = [];
+      departments.forEach((d) => {
+        const val = String(d || '').trim();
+        if (!val) return;
+        const key = val.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        cleaned.push(val);
+      });
+      if (cleaned.length > 0) {
+        s.settings.departments = cleaned;
+      }
+    }
     if (syncIntervalSeconds !== undefined) {
       const parsedSync = parseInt(syncIntervalSeconds, 10);
       s.settings.syncIntervalSeconds = Number.isNaN(parsedSync) ? 120 : Math.max(0, parsedSync);

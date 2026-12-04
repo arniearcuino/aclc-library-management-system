@@ -213,14 +213,15 @@ def run_tests():
             expect(phone_page.locator("#deleteConfirmModal")).to_be_hidden()
             expect(phone_page.locator("#savedBarcodesCount")).to_have_text(str(before_del_count - 1))
 
-            # 7. Real Browser Excel Export -> Clean Slate -> Import Preview -> Commit -> Revert
+            # 7. Real Browser Excel Sample Download -> Clean Slate -> Import Preview -> Commit -> Revert
             page.click("button[data-nav='Books']")
             page.click("#openExcelModalBtn")
             expect(page.locator("#excelImportExportModal")).to_have_class(
                 "modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 is-open"
             )
+            expect(page.locator("#exportExcelBtn")).to_have_count(0)
             with page.expect_download() as xls_dl_info:
-                page.click("#exportExcelBtn")
+                page.click("#downloadSampleXlsBtn")
             xls_path = xls_dl_info.value.path()
             page.keyboard.press("Escape")
 

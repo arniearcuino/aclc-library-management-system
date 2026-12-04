@@ -1697,23 +1697,6 @@
       ui.openModal('excelImportExportModal');
     }
 
-    const exportExcelBtn = document.getElementById('exportExcelBtn');
-    if (exportExcelBtn && root.ACLCLibrary.excel) {
-      exportExcelBtn.addEventListener('click', () => {
-        const xml = root.ACLCLibrary.excel.exportWorkbookXml();
-        const blob = new Blob([xml], { type: 'application/octet-stream' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'aclc-library-workbook.xlsx';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        ui.showToast('Exported aclc-library-workbook.xlsx');
-      });
-    }
-
     const downloadSampleXlsBtn = document.getElementById('downloadSampleXlsBtn');
     if (downloadSampleXlsBtn) {
       downloadSampleXlsBtn.addEventListener('click', async (e) => {

@@ -7,6 +7,17 @@
   function render(container) {
     const { state, ui, service } = root.ACLCLibrary;
     const { settings } = state.get();
+    let draftDepartments = (service.getDepartments ? service.getDepartments() : ['BSIT', 'BSBA', 'BSED', 'Faculty']).slice();
+
+    const renderDeptChipsMarkup = (depts) =>
+      depts
+        .map(
+          (d) => `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F7F5] border border-[#DCE4DF] text-[12px] font-medium text-[#111827]">
+            ${ui.escapeHtml(d)}
+            <button type="button" data-remove-dept="${ui.escapeHtml(d)}" class="text-[#6B7280] hover:text-[#B91C1C] ml-0.5 leading-none" aria-label="Remove ${ui.escapeHtml(d)}">&times;</button>
+          </span>`
+        )
+        .join('');
 
     container.innerHTML = `
       <div class="space-y-6 max-w-[600px]">
@@ -50,19 +61,13 @@
               <div>
                 <label for="newDeptInput" class="font-medium text-[#111827] block">Departments</label>
                 <div class="text-[12px] text-[#6B7280]">Available in Register Member, Edit Member, and Reservations</div>
+                <input id="settingDepartmentsValue" type="hidden" data-dirty-track value="${ui.escapeHtml(JSON.stringify(draftDepartments))}" />
                 <div id="settingsDeptChips" class="mt-2 flex flex-wrap gap-1.5">
-                  ${(service.getDepartments ? service.getDepartments() : ['BSIT', 'BSBA', 'BSED', 'Faculty'])
-                    .map(
-                      (d) => `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F7F5] border border-[#DCE4DF] text-[12px] font-medium text-[#111827]">
-                        ${ui.escapeHtml(d)}
-                        <button type="button" data-remove-dept="${ui.escapeHtml(d)}" class="text-[#6B7280] hover:text-[#B91C1C] ml-0.5 leading-none" aria-label="Remove ${ui.escapeHtml(d)}">&times;</button>
-                      </span>`
-                    )
-                    .join('')}
+                  ${renderDeptChipsMarkup(draftDepartments)}
                 </div>
               </div>
               <div class="flex items-center gap-2">
-                <input id="newDeptInput" type="text" placeholder="e.g. BSCS, BSHM" class="w-40 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] focus:outline-none focus:border-[#14532D]" />
+                <input id="newDeptInput" type="text" data-dirty-ignore placeholder="e.g. BSCS, BSHM" class="w-40 h-[38px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] focus:outline-none focus:border-[#14532D]" />
                 <button type="button" id="addDeptBtn" class="tactile-secondary h-[38px] px-3.5 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
                   Add
                 </button>
@@ -129,7 +134,21 @@
 
     const policyForm = document.getElementById('settingsPolicyForm');
     const saveBtn = document.getElementById('saveSettingsBtn');
+    const deptChipsEl = document.getElementById('settingsDeptChips');
+    const deptHiddenInput = document.getElementById('settingDepartmentsValue');
     const dirtyHandle = ui.bindDirtySave(policyForm, saveBtn);
+
+    const syncDraftDepartments = () => {
+      if (deptChipsEl) {
+        deptChipsEl.innerHTML = renderDeptChipsMarkup(draftDepartments);
+      }
+      if (deptHiddenInput) {
+        deptHiddenInput.value = JSON.stringify(draftDepartments);
+      }
+      if (typeof dirtyHandle.sync === 'function') {
+        dirtyHandle.sync();
+      }
+    };
 
     policyForm.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -140,8 +159,14 @@
         facultyLoanDays: document.getElementById('settingFacultyDays').value,
         activeExamPeriod: document.getElementById('settingExamPeriod').value,
         syncIntervalSeconds: document.getElementById('settingSyncInterval').value,
+        departments: draftDepartments,
       });
+      draftDepartments = (service.getDepartments ? service.getDepartments() : draftDepartments).slice();
+      syncDraftDepartments();
       dirtyHandle.refresh();
+      if (typeof root.ACLCLibrary.refreshDepartmentSelects === 'function') {
+        root.ACLCLibrary.refreshDepartmentSelects();
+      }
       if (typeof root.ACLCLibrary.renderNotifications === 'function') {
         root.ACLCLibrary.renderNotifications();
       }
@@ -153,36 +178,46 @@
 
     const addDeptBtn = document.getElementById('addDeptBtn');
     const newDeptInput = document.getElementById('newDeptInput');
-    if (addDeptBtn && newDeptInput && service.addDepartment) {
-      addDeptBtn.addEventListener('click', () => {
-        const res = service.addDepartment(newDeptInput.value);
-        if (!res.ok) {
-          ui.showToast(res.error || 'Could not add department');
-          return;
+    const handleAddDraftDept = () => {
+      if (!newDeptInput) return;
+      const clean = String(newDeptInput.value || '').trim();
+      if (!clean) {
+        ui.showToast('Department name is required.');
+        return;
+      }
+      if (draftDepartments.some((d) => d.toLowerCase() === clean.toLowerCase())) {
+        ui.showToast(`"${clean}" already exists.`);
+        return;
+      }
+      draftDepartments.push(clean);
+      newDeptInput.value = '';
+      syncDraftDepartments();
+    };
+
+    if (addDeptBtn && newDeptInput) {
+      addDeptBtn.addEventListener('click', handleAddDraftDept);
+      newDeptInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleAddDraftDept();
         }
-        if (typeof root.ACLCLibrary.refreshDepartmentSelects === 'function') {
-          root.ACLCLibrary.refreshDepartmentSelects();
-        }
-        render(container);
-        ui.showToast(`Added department "${newDeptInput.value.trim()}"`);
       });
     }
 
-    container.querySelectorAll('[data-remove-dept]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+    if (deptChipsEl) {
+      deptChipsEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-remove-dept]');
+        if (!btn) return;
         const dept = btn.getAttribute('data-remove-dept');
-        const res = service.removeDepartment ? service.removeDepartment(dept) : { ok: false };
-        if (!res.ok) {
-          ui.showToast(res.error || 'Could not remove department');
+        if (draftDepartments.length <= 1) {
+          ui.showToast('At least one department must remain.');
           return;
         }
-        if (typeof root.ACLCLibrary.refreshDepartmentSelects === 'function') {
-          root.ACLCLibrary.refreshDepartmentSelects();
-        }
-        render(container);
-        ui.showToast(`Removed department "${dept}"`);
+        const target = String(dept || '').trim().toLowerCase();
+        draftDepartments = draftDepartments.filter((d) => d.toLowerCase() !== target);
+        syncDraftDepartments();
       });
-    });
+    }
 
     const syncNowBtn = document.getElementById('syncNowBtn');
     if (syncNowBtn) {
