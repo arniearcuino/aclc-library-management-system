@@ -191,7 +191,15 @@ def run_tests():
             )
             expect(page.locator("#borrowedTableBody")).to_contain_text("Smart Scan Test Book")
 
-            # Step C: Third scan (currently borrowed) -> Return & Clearance panel -> Return
+            # Step C: Third scan (currently borrowed) -> Top-sliding Return Receipt (/scan/return) -> Back -> Return
+            phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
+            phone_page.click("#manualScanForm button[type='submit']")
+            expect(phone_page.locator("#returnClearancePanel")).to_be_visible()
+            assert "/scan/return" in phone_page.url
+            phone_page.go_back()
+            expect(phone_page.locator("#returnClearancePanel")).to_be_hidden()
+            assert phone_page.url.endswith("/scan")
+
             phone_page.fill("#manualCodeInput", "978-9-99-999999-9")
             phone_page.click("#manualScanForm button[type='submit']")
             expect(phone_page.locator("#returnClearancePanel")).to_be_visible()

@@ -854,12 +854,9 @@
   <div id="authGateModal" data-lock-modal="true" class="modal-backdrop fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#E3ECE5] p-4" aria-hidden="true">
     <div class="modal-panel w-full max-w-[400px]">
       <div class="flex flex-col items-center text-center mb-6">
-        <div id="authGateLogoStack" class="aclc-logo-stack w-[68px] h-[68px] rounded-full">
-          <img src="./aclc-logo-no-rim.png" alt="ACLC College Ormoc City Emblem" width="68" height="68" class="w-[68px] h-[68px] rounded-full object-cover" />
-          <img id="authGateRimLayer" src="./aclc-logo.png" alt="ACLC College Ormoc City Seal" width="68" height="68" class="aclc-rim-layer rounded-full object-cover" />
-        </div>
+        <img src="./aclc-logo.png" alt="ACLC College Ormoc City Seal" width="68" height="68" class="w-[68px] h-[68px] rounded-full object-cover" />
         <h2 class="mt-3 font-display text-[20px] font-bold text-[#0A3B1E]">ACLC College Ormoc City</h2>
-        <p id="authGateSubtitle" class="text-[13px] text-[#6B7280] mt-0.5">Library Management System</p>
+        <p class="text-[13px] text-[#6B7280] mt-0.5">Library Management System</p>
       </div>
       <div class="bg-white rounded-[12px] border border-[#E5ECE7] shadow-sm p-6">
         <h3 class="text-[16px] font-semibold text-[#111827]">Librarian Sign-In</h3>
@@ -878,6 +875,15 @@
         </form>
       </div>
     </div>
+  </div>
+
+  <!-- Full-Screen Big Logo Loading Splash (Post-Login Transition) -->
+  <div id="authLoadingSplash" class="hidden fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#E3ECE5] p-6" aria-hidden="true">
+    <div class="aclc-logo-stack w-[168px] h-[168px] rounded-full drop-shadow-md">
+      <img src="./aclc-logo-no-rim.png" alt="ACLC College Ormoc City Emblem" width="168" height="168" class="w-[168px] h-[168px] rounded-full object-cover" />
+      <img id="authGateRimLayer" src="./aclc-logo.png" alt="ACLC College Ormoc City Seal" width="168" height="168" class="aclc-rim-layer rounded-full object-cover" />
+    </div>
+    <p class="mt-5 font-display text-[15px] font-semibold text-[#0A3B1E] tracking-wide">Loading Dashboard…</p>
   </div>
 
   <!-- Toast Notification -->

@@ -288,6 +288,7 @@ def create_handler(
                 return True
             if path in (
                 "/scan",
+                "/scan/return",
                 "/scanner.html",
                 "/env.js",
                 "/aclc-logo.png",
@@ -431,7 +432,7 @@ def create_handler(
                     self.path = "/aclc_college_ormoc_city_library_management_system.html"
                 return super().do_GET()
 
-            if path in ("/scan", "/scanner.html"):
+            if path in ("/scan", "/scan/return", "/scanner.html"):
                 scan_file = root_dir / "scanner.html"
                 if scan_file.exists():
                     scan_text = scan_file.read_text(encoding="utf-8")

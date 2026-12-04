@@ -1915,11 +1915,13 @@
           if (db && token) db.setAuthToken(token);
           applyProfileFromEmail(email || extractEmailFromJwt(token));
 
+          ui.closeModal('authGateModal');
+          const splash = document.getElementById('authLoadingSplash');
           const rimLayer = document.getElementById('authGateRimLayer');
-          const authSub = document.getElementById('authGateSubtitle');
-          const submitBtn = authGateForm.querySelector('button[type="submit"]');
-          if (submitBtn) submitBtn.disabled = true;
-          if (authSub) authSub.textContent = 'Loading Dashboard…';
+          if (splash) {
+            splash.classList.remove('hidden');
+            splash.setAttribute('aria-hidden', 'false');
+          }
           if (rimLayer) {
             rimLayer.classList.remove('is-revealing');
             void rimLayer.offsetWidth;
@@ -1928,11 +1930,12 @@
           const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
           await new Promise((resolve) => setTimeout(resolve, reducedMotion ? 50 : 1050));
 
-          if (appShell) appShell.classList.remove('hidden');
-          ui.closeModal('authGateModal');
+          if (splash) {
+            splash.classList.add('hidden');
+            splash.setAttribute('aria-hidden', 'true');
+          }
           if (rimLayer) rimLayer.classList.remove('is-revealing');
-          if (authSub) authSub.textContent = 'Library Management System';
-          if (submitBtn) submitBtn.disabled = false;
+          if (appShell) appShell.classList.remove('hidden');
           ui.syncKpis();
           renderActivePanel();
           panels.dashboard.render();

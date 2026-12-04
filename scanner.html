@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <base href="/" />
   <title>Wireless Scanner — ACLC Library</title>
   <link rel="icon" type="image/png" href="./aclc-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -24,6 +25,32 @@
       transform: translateX(0);
       pointer-events: auto;
     }
+    .receipt-panel {
+      transform: translateY(-100%);
+      visibility: hidden;
+      transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 320ms;
+      pointer-events: none;
+    }
+    .receipt-panel.is-open {
+      transform: translateY(0);
+      visibility: visible;
+      transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0s;
+      pointer-events: auto;
+    }
+    .receipt-zigzag {
+      position: relative;
+    }
+    .receipt-zigzag::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -10px;
+      height: 10px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='10' viewBox='0 0 16 10'%3E%3Cpolygon points='0,0 16,0 8,10' fill='%23ffffff'/%3E%3C/svg%3E");
+      background-repeat: repeat-x;
+      background-size: 16px 10px;
+    }
   </style>
 </head>
 <body class="font-sans bg-[#F5F7F5] text-[#111827] antialiased min-h-screen flex flex-col overflow-x-hidden">
@@ -44,13 +71,9 @@
   <main class="flex-1 w-full max-w-[480px] mx-auto px-4 py-5 space-y-5 relative">
     <!-- Full Admin Sign-In Gate -->
     <section id="scannerAuthGate" class="hidden bg-white border border-[#E5ECE7] rounded-[12px] p-6 space-y-4">
-      <div class="flex flex-col items-center text-center">
-        <div class="aclc-logo-stack w-[64px] h-[64px] rounded-full">
-          <img src="./aclc-logo-no-rim.png" alt="ACLC College Ormoc City Emblem" width="64" height="64" class="w-[64px] h-[64px] rounded-full object-cover" />
-          <img id="scannerAuthRimLayer" src="./aclc-logo.png" alt="ACLC College Ormoc City Seal" width="64" height="64" class="aclc-rim-layer rounded-full object-cover" />
-        </div>
-        <h2 class="mt-3 text-[17px] font-semibold text-[#111827]">Admin Sign-In Required</h2>
-        <p id="scannerAuthSubtitle" class="text-[12.5px] text-[#6B7280] mt-1">Sign in with your librarian admin credentials to use the scanner.</p>
+      <div>
+        <h2 class="text-[17px] font-semibold text-[#111827]">Admin Sign-In Required</h2>
+        <p class="text-[12.5px] text-[#6B7280] mt-1">Sign in with your librarian admin credentials to use the scanner.</p>
       </div>
       <form id="scannerAuthForm" class="space-y-3.5 text-[13px]">
         <div>
@@ -170,45 +193,7 @@
         </form>
       </section>
 
-      <!-- State 3: Return & Clearance Card -->
-      <section id="returnClearancePanel" class="hidden bg-white border border-[#E5ECE7] rounded-[12px] p-5 space-y-3.5">
-        <div class="flex items-center justify-between">
-          <div>
-            <span id="returnStatusTag" class="text-[11.5px] font-semibold uppercase tracking-wide text-[#0369A1]">Currently Borrowed</span>
-            <h2 id="returnBookTitle" class="text-[16px] font-semibold text-[#111827]">Book Title</h2>
-          </div>
-          <button type="button" id="cancelReturnBtn" class="text-[12.5px] text-[#6B7280] hover:text-[#111827]">Cancel</button>
-        </div>
-        <div id="returnLoanMeta" class="text-[13px] divide-y divide-[#F1F5F2]"></div>
-        <div id="returnLogsBox" class="hidden border border-[#FDE8E8] bg-[#FEF5F5] rounded-[8px] p-3 text-[12.5px] space-y-1"></div>
-
-        <!-- Overdue Payment Controls (Only shown when overdue) -->
-        <div id="returnOverduePayBox" class="hidden space-y-3 pt-1 border-t border-[#EEF2EF]">
-          <div class="text-[12.5px] font-medium text-[#111827]">To pay fine now, scan or enter Student ID &amp; cash received:</div>
-          <input id="returnPayerIdInput" type="text" placeholder="Scan / paste Student ID (e.g. 2025-0142)" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px]" />
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label for="returnMoneyInput" class="block text-[12px] font-medium text-[#374151] mb-1">Money Received (₱)</label>
-              <input id="returnMoneyInput" type="number" min="0" step="1" placeholder="e.g. 50" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] tabular-nums" />
-            </div>
-            <div class="flex flex-col justify-end pb-1 text-[12.5px] tabular-nums">
-              <span class="text-[#6B7280]">Change: <strong id="returnChangePreview" class="text-[#111827]">₱0.00</strong></span>
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <button type="button" id="returnLogUnpaidBtn" class="tactile-secondary min-h-[44px] px-3 rounded-[8px] border border-[#DCE4DF] text-[#B91C1C] text-[12.5px] font-semibold hover:bg-[#FEF5F5]">
-              Log Unpaid (No ID)
-            </button>
-            <button type="button" id="returnPayAndClearBtn" class="tactile-btn min-h-[44px] px-3 rounded-[8px] bg-[#0E4623] text-white text-[12.5px] font-semibold">
-              Pay Fine &amp; Return
-            </button>
-          </div>
-        </div>
-
-        <button type="button" id="confirmCleanReturnBtn" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0E4623] text-white text-[14px] font-semibold">
-          Confirm Return (Cleared)
-        </button>
-      </section>
+      <!-- State 3 placeholder (rendered as top-sliding receipt overlay below) -->
 
       <!-- State 4: Multi-Copy Mixed State (Available Copy + Active Loans) -->
       <section id="mixedActionPanel" class="hidden bg-white border border-[#E5ECE7] rounded-[12px] p-5 space-y-3.5">
@@ -278,6 +263,62 @@
           Snap / Upload Photo Instead
           <input id="coverFallbackFileInput" type="file" accept="image/*" capture="environment" class="hidden" />
         </label>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TOP-SLIDING RECEIPT: RETURN & CLEARANCE ==================== -->
+  <section id="returnClearancePanel" class="receipt-panel fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] flex flex-col overflow-y-auto pb-10" aria-hidden="true">
+    <header class="bg-[#0A3B1E] text-white px-4 py-3 flex items-center justify-between shrink-0 shadow-sm">
+      <button id="backReturnBtn" type="button" class="inline-flex items-center gap-1.5 min-h-[40px] -ml-1.5 px-2.5 rounded-[8px] hover:bg-white/15 text-[13px] font-semibold" aria-label="Back to Scanner">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+        Back
+      </button>
+      <span class="text-[12px] font-semibold tracking-wide uppercase text-[#DCFCE7]">Return Receipt</span>
+      <button type="button" id="cancelReturnBtn" class="min-h-[36px] px-2.5 rounded-[8px] text-[12.5px] text-white/80 hover:text-white hover:bg-white/10">Cancel</button>
+    </header>
+
+    <div class="w-full max-w-[420px] mx-auto px-4 mt-5">
+      <div class="bg-white rounded-t-[12px] px-5 pt-5 pb-6 shadow-xl receipt-zigzag space-y-3.5">
+        <div class="text-center pb-3 border-b border-dashed border-[#DCE4DF]">
+          <div class="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6B7280]">ACLC College Ormoc City Library</div>
+          <div class="mt-1">
+            <span id="returnStatusTag" class="inline-block text-[11.5px] font-bold uppercase tracking-wide text-[#0369A1]">Currently Borrowed</span>
+          </div>
+          <h2 id="returnBookTitle" class="mt-1 text-[17px] font-bold text-[#111827] leading-snug">Book Title</h2>
+        </div>
+
+        <div id="returnLoanMeta" class="text-[13px] divide-y divide-dashed divide-[#E5ECE7]"></div>
+        <div id="returnLogsBox" class="hidden border border-[#FDE8E8] bg-[#FEF5F5] rounded-[8px] p-3 text-[12.5px] space-y-1"></div>
+
+        <!-- Overdue Payment Controls (Only shown when overdue) -->
+        <div id="returnOverduePayBox" class="hidden space-y-3 pt-2 border-t border-dashed border-[#E5ECE7]">
+          <div class="text-[12.5px] font-medium text-[#111827]">To pay fine now, scan or enter Student ID &amp; cash received:</div>
+          <input id="returnPayerIdInput" type="text" placeholder="Scan / paste Student ID (e.g. 2025-0142)" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px]" />
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="returnMoneyInput" class="block text-[12px] font-medium text-[#374151] mb-1">Money Received (₱)</label>
+              <input id="returnMoneyInput" type="number" min="0" step="1" placeholder="e.g. 50" class="w-full h-[40px] border border-[#DCE4DF] rounded-[8px] px-3 text-[13px] tabular-nums" />
+            </div>
+            <div class="flex flex-col justify-end pb-1 text-[12.5px] tabular-nums">
+              <span class="text-[#6B7280]">Change: <strong id="returnChangePreview" class="text-[#111827]">₱0.00</strong></span>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" id="returnLogUnpaidBtn" class="tactile-secondary min-h-[44px] px-3 rounded-[8px] border border-[#DCE4DF] text-[#B91C1C] text-[12.5px] font-semibold hover:bg-[#FEF5F5]">
+              Log Unpaid (No ID)
+            </button>
+            <button type="button" id="returnPayAndClearBtn" class="tactile-btn min-h-[44px] px-3 rounded-[8px] bg-[#0E4623] text-white text-[12.5px] font-semibold">
+              Pay Fine &amp; Return
+            </button>
+          </div>
+        </div>
+
+        <button type="button" id="confirmCleanReturnBtn" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0E4623] text-white text-[14px] font-semibold">
+          Confirm Return (Cleared)
+        </button>
       </div>
     </div>
   </section>
@@ -381,6 +422,15 @@
         <button type="button" id="confirmDeleteBarcodeBtn" class="min-h-[40px] px-4 rounded-[8px] bg-[#B91C1C] text-white font-semibold hover:bg-[#991B1B]">Delete</button>
       </div>
     </div>
+  </div>
+
+  <!-- Full-Screen Big Logo Loading Splash (Post-Login Transition) -->
+  <div id="scannerLoadingSplash" class="hidden fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#F5F7F5] p-6" aria-hidden="true">
+    <div class="aclc-logo-stack w-[168px] h-[168px] rounded-full drop-shadow-md">
+      <img src="./aclc-logo-no-rim.png" alt="ACLC College Ormoc City Emblem" width="168" height="168" class="w-[168px] h-[168px] rounded-full object-cover" />
+      <img id="scannerAuthRimLayer" src="./aclc-logo.png" alt="ACLC College Ormoc City Seal" width="168" height="168" class="aclc-rim-layer rounded-full object-cover" />
+    </div>
+    <p class="mt-5 font-display text-[15px] font-semibold text-[#0A3B1E] tracking-wide">Loading Scanner…</p>
   </div>
 
   <div id="toast" class="toast-el fixed bottom-5 right-5 z-50 bg-[#0A3B1E] text-white text-[13px] font-medium px-4 py-2.5 rounded-[8px] shadow-lg" role="status" aria-live="polite"></div>
@@ -517,9 +567,24 @@
         }
       }
 
+      function closeReturnPanel({ fromPopState = false } = {}) {
+        const panel = document.getElementById('returnClearancePanel');
+        if (panel) {
+          panel.classList.remove('is-open');
+          panel.setAttribute('aria-hidden', 'true');
+        }
+        if (!fromPopState && window.location.pathname.startsWith('/scan/return')) {
+          try {
+            history.back();
+          } catch (_) {
+            history.replaceState(null, '', '/scan');
+          }
+        }
+      }
+
       function hideActionPanels() {
         document.getElementById('newBookPanel').classList.add('hidden');
-        document.getElementById('returnClearancePanel').classList.add('hidden');
+        closeReturnPanel();
         const mixedEl = document.getElementById('mixedActionPanel');
         if (mixedEl) mixedEl.classList.add('hidden');
       }
@@ -1039,7 +1104,18 @@
           cleanBtn.classList.remove('hidden');
         }
 
-        document.getElementById('returnClearancePanel').classList.remove('hidden');
+        const returnPanel = document.getElementById('returnClearancePanel');
+        returnPanel.classList.remove('hidden');
+        returnPanel.classList.add('is-open');
+        returnPanel.setAttribute('aria-hidden', 'false');
+        if (!window.location.pathname.startsWith('/scan/return')) {
+          const targetUrl = activeReturnCode
+            ? `/scan/return?code=${encodeURIComponent(activeReturnCode)}`
+            : '/scan/return';
+          try {
+            history.pushState({ panel: 'return', code: activeReturnCode }, '', targetUrl);
+          } catch (_) {}
+        }
       }
 
       async function previewAndCheckId(rawText) {
@@ -1266,11 +1342,13 @@
             }
             if (token) setToken(token);
 
+            document.getElementById('scannerAuthGate').classList.add('hidden');
+            const splash = document.getElementById('scannerLoadingSplash');
             const rimLayer = document.getElementById('scannerAuthRimLayer');
-            const authSub = document.getElementById('scannerAuthSubtitle');
-            const submitBtn = document.querySelector('#scannerAuthForm button[type="submit"]');
-            if (submitBtn) submitBtn.disabled = true;
-            if (authSub) authSub.textContent = 'Loading Scanner…';
+            if (splash) {
+              splash.classList.remove('hidden');
+              splash.setAttribute('aria-hidden', 'false');
+            }
             if (rimLayer) {
               rimLayer.classList.remove('is-revealing');
               void rimLayer.offsetWidth;
@@ -1279,10 +1357,11 @@
             const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             await new Promise((resolve) => setTimeout(resolve, reducedMotion ? 50 : 1050));
 
-            document.getElementById('scannerAuthGate').classList.add('hidden');
+            if (splash) {
+              splash.classList.add('hidden');
+              splash.setAttribute('aria-hidden', 'true');
+            }
             if (rimLayer) rimLayer.classList.remove('is-revealing');
-            if (authSub) authSub.textContent = 'Sign in with your librarian admin credentials to use the scanner.';
-            if (submitBtn) submitBtn.disabled = false;
             document.getElementById('scannerWorkspace').classList.remove('hidden');
             document.getElementById('scannerLogoutBtn').classList.remove('hidden');
             loadSavedBarcodes();
@@ -1435,8 +1514,16 @@
         });
 
         document.getElementById('cancelNewBookBtn').addEventListener('click', hideActionPanels);
-        document.getElementById('cancelReturnBtn').addEventListener('click', hideActionPanels);
+        document.getElementById('cancelReturnBtn').addEventListener('click', () => closeReturnPanel());
+        document.getElementById('backReturnBtn').addEventListener('click', () => closeReturnPanel());
         document.getElementById('closeSkyIdPanelBtn').addEventListener('click', closeSkyIdPanel);
+
+        window.addEventListener('popstate', () => {
+          const returnPanel = document.getElementById('returnClearancePanel');
+          if (returnPanel && returnPanel.classList.contains('is-open') && !window.location.pathname.startsWith('/scan/return')) {
+            closeReturnPanel({ fromPopState: true });
+          }
+        });
 
         document.getElementById('skyIdInput').addEventListener('input', (e) => {
           const val = e.target.value.trim();
