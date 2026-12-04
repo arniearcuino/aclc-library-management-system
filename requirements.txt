@@ -1,0 +1,2 @@
+# Optional image/OCR support; core server, SQLite DB, and name parser use Python stdlib only.
+Pillow>=10.0.0
