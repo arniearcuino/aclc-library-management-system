@@ -220,9 +220,18 @@
     }
   }
 
+  let quickFlushTimer = null;
+
   function enqueueSync(table, key, row) {
     if (!table || !key || !row) return;
     pendingSyncMap.set(`${table}::${key}`, { table, key, row });
+    if (isSupabaseConnected() && pendingSyncMap.size <= 20) {
+      if (quickFlushTimer) clearTimeout(quickFlushTimer);
+      quickFlushTimer = setTimeout(() => {
+        quickFlushTimer = null;
+        flushSyncQueue(500);
+      }, 450);
+    }
   }
 
   function getPendingSyncCount() {

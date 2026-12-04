@@ -558,7 +558,7 @@
       }
 
       function rootEnv() {
-        return (window && window.ACLC_ENV) || {};
+        return (window && (window.__ENV__ || window.ACLC_ENV)) || {};
       }
 
       async function syncBookToSupabase(action, book) {
@@ -750,7 +750,52 @@
             document.getElementById('scannerWorkspace').classList.add('hidden');
             return;
           }
-          const data = await res.json();
+          let data = await res.json();
+          if (data.status === 'new') {
+            const sb = getSupabaseConfig();
+            if (sb) {
+              try {
+                const normCode = code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+                const [bResp, lResp] = await Promise.all([
+                  fetch(`${sb.url}/rest/v1/books?select=*`, { headers: { apikey: sb.key, Authorization: `Bearer ${sb.token}` } }),
+                  fetch(`${sb.url}/rest/v1/loans?returned_at=is.null&select=*`, { headers: { apikey: sb.key, Authorization: `Bearer ${sb.token}` } }),
+                ]);
+                const sbBooks = bResp.ok ? await bResp.json() : [];
+                const sbLoans = lResp.ok ? await lResp.json() : [];
+                const matchedSbBook = Array.isArray(sbBooks)
+                  ? sbBooks.find((b) => String(b.isbn || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase() === normCode)
+                  : null;
+                if (matchedSbBook) {
+                  await fetch('/api/state/push', {
+                    method: 'POST',
+                    headers: authHeaders(),
+                    body: JSON.stringify({ action: 'upsertBook', data: matchedSbBook }),
+                  });
+                  const activeForBook = Array.isArray(sbLoans)
+                    ? sbLoans.filter((l) => String(l.book_title || '').trim().toLowerCase() === String(matchedSbBook.title || '').trim().toLowerCase())
+                    : [];
+                  for (const l of activeForBook) {
+                    await fetch('/api/state/push', {
+                      method: 'POST',
+                      headers: authHeaders(),
+                      body: JSON.stringify({
+                        action: 'issueBook',
+                        data: {
+                          title: l.book_title,
+                          borrower: l.borrower_name,
+                          borrowed: l.borrowed_date,
+                          due: l.due_date,
+                          receiptNo: l.receipt_no || '',
+                        },
+                      }),
+                    });
+                  }
+                  const retryRes = await fetch(`/api/scan/lookup?code=${encodeURIComponent(code)}`, { headers: authHeaders() });
+                  if (retryRes.ok) data = await retryRes.json();
+                }
+              } catch (_) {}
+            }
+          }
           hideActionPanels();
 
           if (data.status === 'new') {
