@@ -191,6 +191,9 @@
         <button type="button" id="drawerPrintReceiptBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#DCE4DF] text-[12.5px] font-medium text-[#374151] hover:bg-[#F5F7F5]">
           Print Receipt
         </button>
+        <button type="button" id="drawerScanReturnBtn" class="tactile-secondary min-h-[38px] px-3 rounded-[8px] border border-[#0284C7]/40 bg-[#F0F9FF] text-[12.5px] font-medium text-[#0369A1] hover:bg-[#E0F2FE]">
+          Scan to Return (/scan)
+        </button>
       </div>
     `;
 
@@ -263,6 +266,21 @@
     if (printReceiptBtn && documents) {
       printReceiptBtn.addEventListener('click', () => {
         documents.printDocument(documents.generateBorrowingReceiptHtml(item));
+      });
+    }
+
+    const scanReturnBtn = document.getElementById('drawerScanReturnBtn');
+    if (scanReturnBtn) {
+      scanReturnBtn.addEventListener('click', () => {
+        const matchBook = (s.catalogTitles || []).find(
+          (b) => b.title.trim().toLowerCase() === item.title.trim().toLowerCase()
+        );
+        const baseUrl = root.ACLCLibrary.scannerBridge
+          ? root.ACLCLibrary.scannerBridge.getScannerPageUrl()
+          : '/scan';
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        const codeParam = matchBook && matchBook.isbn ? `&code=${encodeURIComponent(matchBook.isbn)}` : '';
+        window.open(`${baseUrl}${sep}action=return${codeParam}`, '_blank', 'noopener');
       });
     }
 

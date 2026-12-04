@@ -544,6 +544,17 @@
     });
 
     // 2. Return Book
+    const modalScanReturnBtn = document.getElementById('modalScanReturnBtn');
+    if (modalScanReturnBtn) {
+      modalScanReturnBtn.addEventListener('click', () => {
+        const baseUrl = root.ACLCLibrary.scannerBridge
+          ? root.ACLCLibrary.scannerBridge.getScannerPageUrl()
+          : '/scan';
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        window.open(`${baseUrl}${sep}action=return`, '_blank', 'noopener');
+      });
+    }
+
     document.getElementById('returnBookForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const idx = Number(document.getElementById('returnSelect').value);
@@ -942,11 +953,15 @@
       const badgeClass = d.cleared ? 'bg-[#E6F4EA] text-[#166534]' : 'bg-[#FDE8E8] text-[#B91C1C]';
       const loansHtml = d.overdueLoans.length
         ? `<div class="mt-3 pt-3 border-t border-[#EEF2EF] space-y-2">
+             <div class="text-[11.5px] font-semibold uppercase tracking-wide text-[#991B1B]">Overdue Books</div>
              ${d.overdueLoans
                .map(
                  (l) => `
                <div class="flex items-center justify-between gap-3 text-[12.5px]">
-                 <span class="text-[#111827] truncate">${ui.escapeHtml(l.title)}</span>
+                 <div class="min-w-0">
+                   <div class="text-[#111827] truncate">${ui.escapeHtml(l.title)}</div>
+                   <div class="text-[11.5px] text-[#6B7280] tabular-nums">Due: ${ui.escapeHtml(l.due)}</div>
+                 </div>
                  <span class="text-[#B91C1C] font-medium tabular-nums shrink-0">${l.daysOverdue}d · ₱${l.fine.toLocaleString()}</span>
                </div>`
                )
@@ -954,8 +969,32 @@
            </div>`
         : '';
 
+      const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+      const settleHtml =
+        !d.cleared && d.totalFine > 0
+          ? `<div class="mt-3 pt-3 border-t border-[#FECACA] bg-[#FEF2F2] -mx-4 px-4 py-3 space-y-2.5">
+               <div class="flex items-center justify-between text-[12px] text-[#7F1D1D]">
+                 <span class="font-semibold">Settle Fine &amp; Clear Account</span>
+                 <span class="tabular-nums">Date: ${ui.escapeHtml(todayLabel)}</span>
+               </div>
+               <div class="grid grid-cols-2 gap-2.5 items-end">
+                 <div>
+                   <label for="clearanceCashInput" class="block text-[11.5px] font-medium text-[#7F1D1D] mb-1">Amount Paid (₱)</label>
+                   <input id="clearanceCashInput" type="number" min="0" step="1" value="${d.totalFine}" class="w-full h-[38px] border border-[#FCA5A5] rounded-[8px] px-2.5 bg-white font-semibold text-[#111827] tabular-nums focus:outline-none focus:border-[#B91C1C]" />
+                 </div>
+                 <div class="flex flex-col justify-end pb-1.5 text-right tabular-nums">
+                   <span class="text-[11.5px] text-[#7F1D1D]">Change</span>
+                   <strong id="clearanceChangeDisplay" class="text-[14px] text-[#166534]">₱0.00</strong>
+                 </div>
+               </div>
+               <button type="button" id="clearanceSettleBtn" class="tactile-btn w-full min-h-[40px] rounded-[8px] bg-[#0E4623] text-white text-[13px] font-semibold">
+                 Pay ₱${d.totalFine.toLocaleString()} &amp; Clear Account
+               </button>
+             </div>`
+          : '';
+
       resultEl.innerHTML = `
-        <div class="border border-[#E5ECE7] rounded-[10px] p-4 bg-[#FAFBF9]">
+        <div class="border border-[#E5ECE7] rounded-[10px] p-4 bg-[#FAFBF9] overflow-hidden">
           <div class="flex items-center justify-between gap-3">
             <div>
               <div class="font-semibold text-[#111827]">${ui.escapeHtml(d.displayName)}</div>
@@ -978,6 +1017,7 @@
             </div>
           </div>
           ${loansHtml}
+          ${settleHtml}
           <div class="mt-3 pt-3 border-t border-[#EEF2EF] flex justify-end">
             <button type="button" id="printClearanceSlipBtn" class="tactile-secondary min-h-[38px] px-3.5 rounded-[8px] border border-[#DCE4DF] bg-white text-[12.5px] font-medium text-[#14532D] hover:bg-[#F5F7F5]">
               Print Clearance Slip
@@ -985,6 +1025,40 @@
           </div>
         </div>
       `;
+
+      const cashInput = document.getElementById('clearanceCashInput');
+      const changeDisplay = document.getElementById('clearanceChangeDisplay');
+      if (cashInput && changeDisplay) {
+        cashInput.addEventListener('input', () => {
+          const val = parseFloat(cashInput.value);
+          if (Number.isNaN(val) || val < d.totalFine) {
+            const short = Number.isNaN(val) ? d.totalFine : d.totalFine - val;
+            changeDisplay.textContent = `Short ₱${short.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            changeDisplay.className = 'text-[14px] font-bold text-[#B91C1C]';
+          } else {
+            changeDisplay.textContent = `₱${(val - d.totalFine).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            changeDisplay.className = 'text-[14px] font-bold text-[#166534]';
+          }
+        });
+      }
+
+      const settleBtn = document.getElementById('clearanceSettleBtn');
+      if (settleBtn && cashInput) {
+        settleBtn.addEventListener('click', () => {
+          const settled = service.settleClearance(query, { tendered: cashInput.value });
+          if (!settled.ok) {
+            ui.showToast(settled.error || 'Unable to settle fine', 'error');
+            return;
+          }
+          ui.syncKpis();
+          renderActivePanel();
+          panels.dashboard.render();
+          renderClearanceResult(query);
+          ui.showToast(
+            `Cleared ${settled.data.displayName} · Paid ₱${settled.data.totalFine.toLocaleString()} · Change ₱${settled.data.change.toLocaleString()} (${settled.data.settledAt})`
+          );
+        });
+      }
 
       const printSlipBtn = document.getElementById('printClearanceSlipBtn');
       if (printSlipBtn && root.ACLCLibrary.documents) {

@@ -630,6 +630,47 @@
     };
   }
 
+  function settleClearance(query, { tendered, referenceDate } = {}) {
+    const check = checkClearance(query, referenceDate);
+    if (!check.ok) return check;
+    const d = check.data;
+    if (d.cleared || d.overdueLoans.length === 0) {
+      return { ok: false, error: 'Account is already cleared.' };
+    }
+    const tenderedNum = Number(tendered);
+    if (Number.isNaN(tenderedNum) || tenderedNum < d.totalFine) {
+      return {
+        ok: false,
+        error: `Insufficient amount. Total fine due is ₱${d.totalFine.toLocaleString()}.`,
+      };
+    }
+
+    const s = getStateApi().get();
+    const settledLoans = [];
+    const targetIds = new Set(d.overdueLoans.map((l) => l.id));
+    for (let i = s.borrowedBooks.length - 1; i >= 0; i -= 1) {
+      if (targetIds.has(s.borrowedBooks[i].id)) {
+        const fineEntry = d.overdueLoans.find((o) => o.id === s.borrowedBooks[i].id);
+        const res = returnBook(i, { referenceDate, tendered: fineEntry ? fineEntry.fine : 0 });
+        if (res.ok) settledLoans.push(res.data);
+      }
+    }
+
+    const change = Math.max(0, tenderedNum - d.totalFine);
+    return {
+      ok: true,
+      data: {
+        displayName: d.displayName,
+        studentId: d.studentId,
+        totalFine: d.totalFine,
+        tendered: tenderedNum,
+        change,
+        settledAt: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
+        settledLoans,
+      },
+    };
+  }
+
   const OFFLINE_ISBN_CATALOG = {
     '9780132350884': {
       title: 'Clean Code: A Handbook of Agile Software Craftsmanship',
@@ -813,6 +854,7 @@
     markAllNotificationsRead,
     updateSettings,
     checkClearance,
+    settleClearance,
     computeLoanFine,
     lookupIsbn,
     generateOverdueNotices,

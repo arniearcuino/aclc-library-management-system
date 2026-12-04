@@ -1297,6 +1297,16 @@
           loadSavedBarcodes();
           showToast(`Paid ₱${Number(data.paid_amount).toFixed(2)} (Money ₱${Number(data.tendered).toFixed(2)} · Change ₱${Number(data.change).toFixed(2)})`);
         });
+
+        const params = new URLSearchParams(window.location.search || '');
+        const initialCode = (params.get('code') || '').trim();
+        const initialAction = (params.get('action') || '').trim().toLowerCase();
+        if (initialCode) {
+          setTimeout(() => handleScannedCode(initialCode, false), 150);
+        } else if (initialAction === 'return') {
+          showToast('Scan the book barcode to open Return & Clearance');
+          document.getElementById('manualCodeInput')?.focus();
+        }
       });
     })();
   </script>
