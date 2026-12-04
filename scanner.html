@@ -135,10 +135,13 @@
             </div>
           </div>
           <div class="flex items-center justify-between gap-3">
-            <label for="scannerCoverInput" class="tactile-secondary inline-flex items-center min-h-[40px] px-3.5 rounded-[8px] border border-[#DCE4DF] bg-[#FAFBF9] text-[12.5px] font-medium text-[#374151] cursor-pointer">
-              Snap / Attach Cover
-              <input id="scannerCoverInput" type="file" accept="image/*" capture="environment" class="hidden" />
-            </label>
+            <div class="flex items-center gap-2.5">
+              <img id="newBookCoverThumb" src="" alt="" class="hidden w-9 h-16 rounded-[4px] object-cover border border-[#E5ECE7] shrink-0" />
+              <label for="scannerCoverInput" class="tactile-secondary inline-flex items-center min-h-[40px] px-3.5 rounded-[8px] border border-[#DCE4DF] bg-[#FAFBF9] text-[12.5px] font-medium text-[#374151] cursor-pointer">
+                Retake Cover
+                <input id="scannerCoverInput" type="file" accept="image/*" capture="environment" class="hidden" />
+              </label>
+            </div>
             <span id="scannerCoverStatus" class="text-[12px] text-[#6B7280] truncate">No cover photo</span>
           </div>
           <button type="submit" class="tactile-btn w-full min-h-[44px] rounded-[8px] bg-[#0E4623] text-white font-semibold">
@@ -197,6 +200,44 @@
       </details>
     </div>
   </main>
+
+  <!-- ==================== SWIPE-FROM-RIGHT: 9:16 BOOK COVER CAPTURE ==================== -->
+  <section id="coverCapturePanel" class="swipe-panel fixed inset-0 z-40 bg-[#F5F7F5] flex flex-col overflow-y-auto" aria-hidden="true">
+    <header class="bg-[#0A3B1E] text-white px-4 py-3.5 flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-3">
+        <button id="closeCoverCaptureBtn" type="button" class="min-w-[40px] min-h-[40px] -ml-2 flex items-center justify-center rounded-[8px] hover:bg-white/15" aria-label="Back">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </button>
+        <div>
+          <h2 class="text-[15px] font-bold leading-tight">Capture Book Cover</h2>
+          <p id="coverCaptureCodeLabel" class="text-[12px] text-[#A7C4B2] tabular-nums truncate max-w-[240px]">New barcode</p>
+        </div>
+      </div>
+      <button id="skipCoverCaptureBtn" type="button" class="text-[12.5px] font-medium px-3 py-1.5 rounded-[8px] bg-white/15 hover:bg-white/25 text-white">Skip</button>
+    </header>
+
+    <div class="flex-1 w-full max-w-[460px] mx-auto px-4 py-5 flex flex-col items-center gap-4">
+      <div class="relative w-full max-w-[300px] aspect-[9/16] bg-[#111827] rounded-[12px] overflow-hidden border-2 border-[#14532D] shadow-lg flex items-center justify-center">
+        <video id="coverPreviewVideo" class="w-full h-full object-cover hidden" playsinline muted autoplay></video>
+        <img id="coverCroppedPreview" src="" alt="Cropped cover preview" class="w-full h-full object-cover hidden" />
+        <div id="coverCameraGuide" class="pointer-events-none absolute inset-3 border-2 border-dashed border-[#4ADE80]/85 rounded-[8px] flex items-end justify-center pb-2">
+          <span class="text-[11px] font-medium text-white bg-black/55 px-2.5 py-0.5 rounded">9:16 Book Cover Frame</span>
+        </div>
+      </div>
+
+      <div class="w-full max-w-[300px] space-y-2.5">
+        <button id="captureCoverBtn" type="button" class="tactile-btn w-full min-h-[46px] rounded-[8px] bg-[#0E4623] text-white text-[14px] font-semibold">
+          Capture &amp; Auto-Crop (9:16)
+        </button>
+        <label for="coverFallbackFileInput" class="tactile-secondary w-full min-h-[42px] rounded-[8px] border border-[#DCE4DF] bg-white text-[#374151] text-[13px] font-medium flex items-center justify-center cursor-pointer hover:bg-[#F9FBFA]">
+          Snap / Upload Photo Instead
+          <input id="coverFallbackFileInput" type="file" accept="image/*" capture="environment" class="hidden" />
+        </label>
+      </div>
+    </div>
+  </section>
 
   <!-- ==================== SKY BLUE SWIPE-FROM-RIGHT: SCAN STUDENT ID ==================== -->
   <section id="skyIdPanel" class="swipe-panel fixed inset-0 z-40 bg-[#F0F9FF] flex flex-col overflow-y-auto" aria-hidden="true">
@@ -303,29 +344,80 @@
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       }
 
-      function compressImageFile(file, maxWidth = 240, maxHeight = 320, quality = 0.78) {
+      function cropSourceTo9x16(sourceEl, targetW = 270, targetH = 480, quality = 0.82) {
+        const srcW = sourceEl.videoWidth || sourceEl.naturalWidth || sourceEl.width || 0;
+        const srcH = sourceEl.videoHeight || sourceEl.naturalHeight || sourceEl.height || 0;
+        if (!srcW || !srcH) return '';
+        const targetRatio = 9 / 16;
+        const srcRatio = srcW / srcH;
+        let sx = 0, sy = 0, sw = srcW, sh = srcH;
+        if (srcRatio > targetRatio) {
+          sw = Math.round(srcH * targetRatio);
+          sx = Math.round((srcW - sw) / 2);
+        } else {
+          sh = Math.round(srcW / targetRatio);
+          sy = Math.round((srcH - sh) / 2);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        ctx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+        return canvas.toDataURL('image/jpeg', quality);
+      }
+
+      function compressImageFile(file) {
         return new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onerror = () => reject(new Error('Read failed'));
           reader.onload = () => {
             const img = new Image();
             img.onerror = () => reject(new Error('Invalid image'));
-            img.onload = () => {
-              const ratio = Math.min(maxWidth / (img.width || maxWidth), maxHeight / (img.height || maxHeight), 1);
-              const w = Math.max(1, Math.round((img.width || maxWidth) * ratio));
-              const h = Math.max(1, Math.round((img.height || maxHeight) * ratio));
-              const canvas = document.createElement('canvas');
-              canvas.width = w;
-              canvas.height = h;
-              const ctx = canvas.getContext('2d');
-              if (!ctx) { resolve(String(reader.result || '')); return; }
-              ctx.drawImage(img, 0, 0, w, h);
-              resolve(canvas.toDataURL('image/jpeg', quality));
-            };
+            img.onload = () => resolve(cropSourceTo9x16(img) || String(reader.result || ''));
             img.src = String(reader.result || '');
           };
           reader.readAsDataURL(file);
         });
+      }
+
+      function openCoverCapturePanel(code) {
+        document.getElementById('coverCaptureCodeLabel').textContent = `Barcode: ${code}`;
+        const coverVideo = document.getElementById('coverPreviewVideo');
+        const croppedImg = document.getElementById('coverCroppedPreview');
+        croppedImg.classList.add('hidden');
+        if (stream) {
+          coverVideo.srcObject = stream;
+          coverVideo.play().catch(() => {});
+          coverVideo.classList.remove('hidden');
+        } else {
+          coverVideo.classList.add('hidden');
+        }
+        const panel = document.getElementById('coverCapturePanel');
+        panel.classList.add('is-open');
+        panel.setAttribute('aria-hidden', 'false');
+      }
+
+      function closeCoverCapturePanel(proceedToForm = false) {
+        const coverVideo = document.getElementById('coverPreviewVideo');
+        coverVideo.srcObject = null;
+        coverVideo.classList.add('hidden');
+        const panel = document.getElementById('coverCapturePanel');
+        panel.classList.remove('is-open');
+        panel.setAttribute('aria-hidden', 'true');
+        if (proceedToForm) {
+          const thumb = document.getElementById('newBookCoverThumb');
+          if (pendingCoverUrl && thumb) {
+            thumb.src = pendingCoverUrl;
+            thumb.classList.remove('hidden');
+            document.getElementById('scannerCoverStatus').textContent = '9:16 cover attached';
+          } else if (thumb) {
+            thumb.classList.add('hidden');
+            document.getElementById('scannerCoverStatus').textContent = 'No cover photo';
+          }
+          document.getElementById('newBookPanel').classList.remove('hidden');
+          document.getElementById('regBookTitle').focus();
+        }
       }
 
       function hideActionPanels() {
@@ -431,9 +523,8 @@
             document.getElementById('regBookAuthor').value = '';
             pendingCoverUrl = '';
             document.getElementById('scannerCoverStatus').textContent = 'No cover photo';
-            document.getElementById('newBookPanel').classList.remove('hidden');
-            document.getElementById('regBookTitle').focus();
-            showToast('New barcode — enter book details');
+            openCoverCapturePanel(code);
+            showToast('New barcode — capture 9:16 book cover');
           } else if (data.status === 'available') {
             openSkyIdPanel(data.book);
           } else if (data.status === 'borrowed') {
@@ -764,12 +855,44 @@
           e.target.value = '';
         });
 
+        document.getElementById('closeCoverCaptureBtn').addEventListener('click', () => closeCoverCapturePanel(false));
+        document.getElementById('skipCoverCaptureBtn').addEventListener('click', () => closeCoverCapturePanel(true));
+
+        document.getElementById('captureCoverBtn').addEventListener('click', () => {
+          const coverVideo = document.getElementById('coverPreviewVideo');
+          if (!coverVideo || coverVideo.readyState < 2 || !coverVideo.videoWidth) {
+            showToast('Camera not active — use Snap / Upload Photo or Skip');
+            return;
+          }
+          const cropped = cropSourceTo9x16(coverVideo);
+          if (cropped) {
+            pendingCoverUrl = cropped;
+            showToast('Captured 9:16 book cover');
+            closeCoverCapturePanel(true);
+          }
+        });
+
+        document.getElementById('coverFallbackFileInput').addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          try {
+            pendingCoverUrl = await compressImageFile(file);
+            showToast('Cropped 9:16 book cover');
+            closeCoverCapturePanel(true);
+          } catch (_) {
+            showToast('Could not crop cover photo');
+          }
+          e.target.value = '';
+        });
+
         document.getElementById('scannerCoverInput').addEventListener('change', async (e) => {
           const file = e.target.files && e.target.files[0];
           if (!file) return;
           try {
             pendingCoverUrl = await compressImageFile(file);
-            document.getElementById('scannerCoverStatus').textContent = 'Cover photo ready';
+            const thumb = document.getElementById('newBookCoverThumb');
+            if (thumb) { thumb.src = pendingCoverUrl; thumb.classList.remove('hidden'); }
+            document.getElementById('scannerCoverStatus').textContent = '9:16 cover attached';
           } catch (_) {
             showToast('Could not read cover photo');
           }
