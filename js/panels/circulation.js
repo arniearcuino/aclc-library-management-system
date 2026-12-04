@@ -173,13 +173,22 @@
 
     container.querySelectorAll('[data-circ-return]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const res = service.returnBook(Number(btn.getAttribute('data-circ-return')));
-        if (res.ok) {
-          ui.syncKpis();
-          root.ACLCLibrary.panels.dashboard.render();
-          render(container);
-          ui.showToast(`Returned "${res.data.title}"`);
+        const idx = Number(btn.getAttribute('data-circ-return'));
+        const select = document.getElementById('returnSelect');
+        const verifyRow = document.getElementById('returnVerifyRow');
+        const verifyInput = document.getElementById('returnVerifyId');
+        if (select) {
+          select.innerHTML = s.borrowedBooks
+            .map((b, i) => `<option value="${i}">${ui.escapeHtml(b.title)} — ${ui.escapeHtml(b.borrower)}</option>`)
+            .join('');
+          select.value = String(idx);
         }
+        if (verifyRow && verifyInput) {
+          verifyRow.classList.remove('hidden');
+          verifyInput.required = true;
+          verifyInput.value = '';
+        }
+        ui.openModal('returnBookModal');
       });
     });
 

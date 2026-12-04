@@ -466,6 +466,13 @@
       select.innerHTML = s.borrowedBooks
         .map((b, idx) => `<option value="${idx}">${ui.escapeHtml(b.title)} — ${ui.escapeHtml(b.borrower)}</option>`)
         .join('');
+      const verifyRow = document.getElementById('returnVerifyRow');
+      const verifyInput = document.getElementById('returnVerifyId');
+      if (verifyRow && verifyInput) {
+        verifyRow.classList.add('hidden');
+        verifyInput.required = false;
+        verifyInput.value = '';
+      }
       ui.openModal('returnBookModal');
     });
 
@@ -520,6 +527,31 @@
     document.getElementById('returnBookForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const idx = Number(document.getElementById('returnSelect').value);
+      const verifyRow = document.getElementById('returnVerifyRow');
+      const verifyInput = document.getElementById('returnVerifyId');
+      if (verifyRow && !verifyRow.classList.contains('hidden') && verifyInput) {
+        const raw = verifyInput.value.trim();
+        const s = state.get();
+        const loan = s.borrowedBooks[idx];
+        if (!loan || !raw) {
+          ui.showToast('Enter borrower Student ID to confirm return');
+          return;
+        }
+        const parsed = root.ACLCLibrary.idParser ? root.ACLCLibrary.idParser.parseIdLocal(raw) : null;
+        const candidateId = parsed && parsed.ok && parsed.student_id ? parsed.student_id : raw;
+        const candidateName = parsed && parsed.ok && parsed.full_name ? parsed.full_name : raw;
+        const memberMatch = s.memberList.find(
+          (m) => m.name.toLowerCase() === loan.borrower.toLowerCase()
+        );
+        const matchesBorrower =
+          loan.borrower.toLowerCase() === candidateName.toLowerCase() ||
+          loan.borrower.toLowerCase().includes(raw.toLowerCase()) ||
+          (memberMatch && memberMatch.studentId && memberMatch.studentId.toLowerCase() === candidateId.toLowerCase());
+        if (!matchesBorrower) {
+          ui.showToast('ID does not match borrower on this loan');
+          return;
+        }
+      }
       const res = service.returnBook(idx);
       if (res.ok) {
         ui.syncKpis();
