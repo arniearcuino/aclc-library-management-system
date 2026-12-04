@@ -231,9 +231,62 @@ class LibraryDB:
     def list_books(self) -> List[Dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id, title, author, isbn, category, copies, available, cover_index, cover_url FROM books ORDER BY id DESC"
+                """
+                SELECT b.id, b.title, b.author, b.isbn, b.category, b.copies, b.available, b.cover_index, b.cover_url,
+                       (SELECT COUNT(*) FROM book_copies c WHERE c.book_id = b.id) AS linked_barcodes
+                FROM books b
+                ORDER BY b.id DESC
+                """
             ).fetchall()
-            return [dict(r) for r in rows]
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["linked_barcodes"] = max(1 if d.get("isbn") else 0, int(d.get("linked_barcodes") or 0))
+                out.append(d)
+            return out
+
+    def link_copy_barcode(self, book_id: str, barcode: str) -> Dict[str, Any]:
+        clean_code = str(barcode or "").strip()
+        if not clean_code:
+            return {"ok": False, "error": "Barcode is required"}
+        norm = self._norm_code(clean_code)
+        with self._lock:
+            book_row = self._conn.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+            if not book_row:
+                return {"ok": False, "error": "Book not found"}
+            if book_row["isbn"]:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO book_copies (book_id, barcode) VALUES (?, ?)",
+                    (book_row["id"], book_row["isbn"]),
+                )
+            existing_copies = self._conn.execute("SELECT book_id, barcode FROM book_copies").fetchall()
+            for c in existing_copies:
+                if self._norm_code(c["barcode"]) == norm:
+                    return {"ok": False, "error": f"Barcode {clean_code} is already linked"}
+            self._conn.execute(
+                "INSERT INTO book_copies (book_id, barcode) VALUES (?, ?)",
+                (book_row["id"], clean_code),
+            )
+            cnt_row = self._conn.execute(
+                "SELECT COUNT(*) AS cnt FROM book_copies WHERE book_id = ?",
+                (book_row["id"],),
+            ).fetchone()
+            linked_count = int(cnt_row["cnt"] or 1)
+            copies = int(book_row["copies"] or 1)
+            if linked_count > copies:
+                self._conn.execute(
+                    "UPDATE books SET copies = ?, available = available + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (linked_count, book_row["id"]),
+                )
+            self._conn.commit()
+            updated = dict(self._conn.execute("SELECT * FROM books WHERE id = ?", (book_row["id"],)).fetchone())
+            updated["linked_barcodes"] = linked_count
+            return {
+                "ok": True,
+                "book": updated,
+                "linked_count": linked_count,
+                "remaining": max(0, int(updated["copies"] or 1) - linked_count),
+            }
 
     def get_sync_snapshot(self) -> Dict[str, Any]:
         with self._lock:

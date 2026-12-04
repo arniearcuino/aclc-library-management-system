@@ -296,7 +296,7 @@ def create_handler(
                 "/api/parse-id",
             ):
                 return True
-            if path in ("/api/scan/push", "/api/scan/lookup", "/api/scan/register-book", "/api/scan/update-book", "/api/scan/borrow", "/api/scan/return", "/api/scan/delete-book"):
+            if path in ("/api/scan/push", "/api/scan/lookup", "/api/scan/register-book", "/api/scan/update-book", "/api/scan/link-copy", "/api/scan/borrow", "/api/scan/return", "/api/scan/delete-book"):
                 return True
             if path.startswith("/css/") or path.startswith("/api/auth/") or path.startswith("/api/members/"):
                 return True
@@ -755,6 +755,20 @@ def create_handler(
                     return self._send_json({"ok": False, "error": "Barcode not found"}, status=404)
                 broker.push(code=updated["isbn"], target="syncAddBook", source="scanner", cover_url=updated.get("cover_url", ""))
                 return self._send_json({"ok": True, "book": updated})
+
+            if path == "/api/scan/link-copy":
+                if not self._require_auth():
+                    return
+                if not db:
+                    return self._send_json({"ok": False, "error": "Database unavailable"}, status=503)
+                try:
+                    body = self._read_json_body()
+                except (ValueError, UnicodeDecodeError):
+                    return self._send_json({"ok": False, "error": "Invalid JSON body."}, status=400)
+                res = db.link_copy_barcode(str(body.get("bookId") or ""), str(body.get("barcode") or ""))
+                if not res.get("ok"):
+                    return self._send_json(res, status=400)
+                return self._send_json(res)
 
             if path == "/api/scan/delete-book":
                 if not self._require_auth():
