@@ -41,6 +41,11 @@
   function pushLocalBackend(action, data) {
     try {
       if (typeof window === 'undefined' || !/^https?:$/.test(window.location.protocol)) return;
+      const cfg = root.ACLCLibrary && root.ACLCLibrary.config;
+      const hasBridge =
+        Boolean(cfg && cfg.scannerBridgeUrl) ||
+        (typeof document !== 'undefined' && /(?:^|;\s*)aclc_bridge=1(?:;|$)/.test(document.cookie || ''));
+      if (!hasBridge) return;
       const db = root.ACLCLibrary && root.ACLCLibrary.db;
       const token = db && db.getAuthToken ? db.getAuthToken() : '';
       const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };

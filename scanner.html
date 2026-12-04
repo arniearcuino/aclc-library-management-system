@@ -26,17 +26,17 @@
   </style>
 </head>
 <body class="font-sans bg-[#F5F7F5] text-[#111827] antialiased min-h-screen flex flex-col overflow-x-hidden">
-  <header id="scannerHeader" class="bg-[#0A3B1E] text-white px-4 py-3.5 flex items-center justify-between transition-colors duration-200">
-    <div class="flex items-center gap-3">
-      <img src="./aclc-logo.png" alt="ACLC" width="32" height="32" class="w-8 h-8 rounded-full object-cover" />
-      <div>
-        <h1 class="text-[15px] font-bold leading-tight">Smart Barcode Scanner</h1>
-        <p class="text-[12px] text-[#A7C4B2]">Auto-detects New · Borrow · Return</p>
+  <header id="scannerHeader" class="bg-[#0A3B1E] text-white px-4 py-3.5 flex items-center justify-between gap-2 transition-colors duration-200">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <img src="./aclc-logo.png" alt="ACLC" width="32" height="32" class="w-8 h-8 rounded-full object-cover shrink-0" />
+      <div class="min-w-0">
+        <h1 class="text-[15px] font-bold leading-tight truncate">Smart Barcode Scanner</h1>
+        <p class="text-[11.5px] text-[#A7C4B2] truncate">Auto-detects New · Borrow · Return</p>
       </div>
     </div>
-    <div class="flex items-center gap-2">
-      <span id="connStatus" class="text-[12px] font-medium px-2.5 py-1 rounded-full bg-white/15 text-[#E6F4E6]">Ready</span>
-      <button id="scannerLogoutBtn" type="button" class="hidden text-[12px] font-medium px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors">Sign Out</button>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span id="connStatus" class="inline-flex items-center justify-center text-center whitespace-nowrap text-[11.5px] font-medium px-2.5 py-1 rounded-full bg-white/15 text-[#E6F4E6]">Ready</span>
+      <button id="scannerLogoutBtn" type="button" class="hidden inline-flex items-center justify-center text-center whitespace-nowrap text-[11.5px] font-medium px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors">Sign Out</button>
     </div>
   </header>
 
